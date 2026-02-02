@@ -27,6 +27,7 @@ dev = [
     "prek>=0.3.1",
     "pydata-sphinx-theme>=0.16.1",
     "pytest>=9.0.2",
+    "pytest-cov>=7.0.0",
     "ruff>=0.14.14",
     "sphinx>=9.1.0",
     "sphinx-gallery>=0.20.0",
@@ -48,9 +49,25 @@ checks = [
 ]
 numpydoc_validation_checks = ["all", "GL01", "ES01", "SA01", "EX01"]
 
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-ra",                          # Show summary of all test outcomes.
+    "--strict-markers",             # Raise error on unknown markers.
+    "--strict-config",              # Raise error on config issues.
+    "--showlocals",                 # Show local variables in tracebacks.
+    "--cov=cortexlab_fusi_utils",   # Enable coverage for cortexlab_fusi_utils module.
+    "--cov-report=term-missing",    # Show missing lines in terminal.
+    "--cov-report=html",            # Generate HTML coverage report.
+    "--cov-report=xml",             # Generate XML coverage report (for CI).
+]
 # Ignore deprecation warnings from itertools in Python 3.13 standard library.
 # These are triggered by pytest plugins during test execution.
-[tool.pytest.ini_options]
 filterwarnings = [
     "ignore::DeprecationWarning:copy",
 ]
+
