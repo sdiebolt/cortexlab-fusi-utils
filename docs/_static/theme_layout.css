@@ -1,0 +1,28 @@
+/* https://pydata-sphinx-theme.readthedocs.io/en/stable/user_guide/layout.html */
+
+.bd-main .bd-content .bd-article-container {
+    max-width: 95%;  /* default is 60em */
+}
+
+.bd-page-width {
+    max-width: 95%;  /* default is 88rem */
+}
+
+/* Crimson theme */
+html[data-theme="light"] {
+    --pst-color-primary: #dc143c;
+    --pst-color-secondary: #4DFFDF;
+    --pst-color-link: #dc143c;
+    --pst-color-inline-code-links: #dc143c;
+    --pst-color-inline-code: #dc143c;
+    --pst-color-target: #4DFFDF3F;
+}
+
+html[data-theme="dark"] {
+    --pst-color-primary: #ff4d6d;
+    --pst-color-secondary: #4DFFDF;
+    --pst-color-link: #ff4d6d;
+    --pst-color-inline-code-links: #ff4d6d;
+    --pst-color-inline-code: #ff4d6d;
+    --pst-color-target: #4DFFDF3F;
+}

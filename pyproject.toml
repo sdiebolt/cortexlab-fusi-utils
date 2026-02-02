@@ -1,0 +1,59 @@
+[project]
+name = "cortexlab-fusi-utils"
+version = "0.1.0"
+description = "Utilities for fUSI data processing in the Cortexlab."
+readme = "README.md"
+authors = [
+    { name = "Samuel Le Meur-Diebolt", email = "samuel@diebolt.io" }
+]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "confusius",
+    "numpy>=2.3.5",
+    "scipy>=1.17.0",
+]
+
+[project.scripts]
+cortexlab-fusi-utils = "cortexlab_fusi_utils:main"
+
+[build-system]
+requires = ["uv_build>=0.9.24,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+confusius = { git = "ssh://git@github.com/sdiebolt/confusius" }
+
+[dependency-groups]
+dev = [
+    "codespell>=2.4.1",
+    "numpydoc>=1.10.0",
+    "prek>=0.3.1",
+    "pydata-sphinx-theme>=0.16.1",
+    "pytest>=9.0.2",
+    "ruff>=0.14.14",
+    "sphinx>=9.1.0",
+    "sphinx-gallery>=0.20.0",
+    "sphinxcontrib-bibtex>=2.6.5",
+    "ty>=0.0.14",
+]
+
+[tool.numpydoc_validation]
+exclude = [
+    '\.__init__$',
+    '\._.*$',
+]
+checks = [
+    "all",  # Report on all checks, except the below
+    "GL01",
+    "ES01",
+    "SA01",
+    "EX01",
+]
+numpydoc_validation_checks = ["all", "GL01", "ES01", "SA01", "EX01"]
+
+# Ignore deprecation warnings from itertools in Python 3.13 standard library.
+# These are triggered by pytest plugins during test execution.
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore::DeprecationWarning:copy",
+]
