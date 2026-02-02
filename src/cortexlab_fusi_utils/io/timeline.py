@@ -11,8 +11,9 @@ from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
-from confusius.io.utils import check_path
 from scipy.io import loadmat
+
+from .utils import check_path
 
 
 def _remove_single_datapoint_onsets(
