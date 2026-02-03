@@ -58,19 +58,8 @@ numpydoc_xref_ignore = {
     "optional",
     "or",
     "of",
-    "x",
-    "y",
-    "z",
-    "time",
-    "volumes",
-    "windows",
-    "clutter_windows",
-    "velocity_windows",
-    "doppler_windows",
-    "sections",
-    "output_volumes",
-    "blocks",
-    "frames",
+    "n_timepoints",
+    "n_components",
 }
 numpydoc_validate = True
 error_ignores = {

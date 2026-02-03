@@ -8,9 +8,12 @@ authors = [
 ]
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "imageio[pyav]>=2.37.2",
+    "imageio-ffmpeg>=0.6.0",
     "numpy>=2.3.5",
     "scipy>=1.17.0",
     "sphinx-design>=0.7.0",
+    "matplotlib>=3.10.8",
 ]
 
 [project.scripts]

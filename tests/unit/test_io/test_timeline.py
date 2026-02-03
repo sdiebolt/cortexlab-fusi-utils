@@ -3,7 +3,11 @@
 import numpy as np
 import pytest
 
-from cortexlab_fusi_utils.io.timeline import load_iq_block_times, load_timeline_data
+from cortexlab_fusi_utils.io.timeline import (
+    load_camera_frame_times,
+    load_iq_block_times,
+    load_timeline_data,
+)
 
 
 @pytest.fixture
@@ -202,3 +206,206 @@ def test_load_timeline_data_missing_file(tmp_path):
         ValueError, match="timeline_path argument must be a valid file path"
     ):
         load_timeline_data(timeline_path)
+
+
+@pytest.fixture
+def create_camera_test_files(tmp_path):
+    """Create mock camera files for testing load_camera_frame_times."""
+    import av
+    from scipy.io import savemat
+
+    session_path = tmp_path / "session"
+    session_path.mkdir()
+
+    camera_name = "eyeCamRight"
+
+    # Create Timeline with camSync signal.
+    timestamps = np.arange(0, 10, 0.001, dtype=np.float64)  # 10 seconds at 1 kHz
+
+    # Create camSync signal with dips at start and end.
+    cam_sync = np.ones(10000, dtype=float)
+    cam_sync[1000:1010] = -2.0  # Start dip at 1 second
+    cam_sync[9000:9010] = -2.0  # End dip at 9 seconds
+
+    timeline_data = {
+        "Timeline": {
+            "rawDAQTimestamps": timestamps,
+            "rawDAQData": cam_sync.reshape(-1, 1),
+            "hw": {
+                "inputs": [
+                    {"name": "camSync", "arrayColumn": 1},
+                ]
+            },
+        }
+    }
+    timeline_path = tmp_path / "Timeline.mat"
+    savemat(timeline_path, timeline_data)
+
+    # Create frame_times MAT file with frameTime data.
+    # Assume 30 fps, so frames are at 0, 1/30, 2/30, ..., 29/30 seconds.
+    frame_times = np.arange(30) / 30.0
+    frame_times_data = {
+        "softData": {
+            "frameTime": frame_times,
+        }
+    }
+    frame_times_path = session_path / f"test_session_{camera_name}_frameTimes.mat"
+    savemat(frame_times_path, frame_times_data)
+
+    # Create .mj2 video file with blackout at frame 5.
+    video_path = session_path / f"test_session_{camera_name}.mj2"
+
+    # Use PyAV with mov container and jpeg2000 codec. MOV with jpeg2000 creates
+    # MJ2-compatible files.
+    container = av.open(str(video_path), mode="w", format="mov")
+    video_stream: av.video.stream.VideoStream = container.add_stream(
+        "jpeg2000", rate=30
+    )  # type: ignore[assignment]
+    video_stream.width = 100
+    video_stream.height = 100
+    video_stream.pix_fmt = "gray"  # Match production format (grayscale)
+
+    for i in range(30):
+        if i < 5:
+            # Bright frames before blackout.
+            frame_data = np.ones((100, 100), dtype=np.uint8) * 200
+        elif i == 5:
+            # Blackout frame.
+            frame_data = np.zeros((100, 100), dtype=np.uint8)
+        else:
+            # Normal frames after blackout.
+            frame_data = np.ones((100, 100), dtype=np.uint8) * 100
+
+        frame = av.VideoFrame.from_ndarray(frame_data, format="gray")
+        for packet in video_stream.encode(frame):
+            container.mux(packet)
+
+    # Flush stream.
+    for packet in video_stream.encode():
+        container.mux(packet)
+
+    container.close()
+
+    return frame_times_path, video_path, timeline_path
+
+
+def test_load_camera_frame_times_basic(create_camera_test_files):
+    """Basic test of camera frame time loading and synchronization."""
+    frame_times_path, video_path, timeline_path = create_camera_test_files
+
+    aligned_times = load_camera_frame_times(frame_times_path, video_path, timeline_path)
+
+    # Should have 30 frames.
+    assert len(aligned_times) == 30
+    assert np.issubdtype(aligned_times.dtype, np.floating)
+
+    # First frame should be synchronized to Timeline start (1 second).
+    # Frame 5 (blackout) aligns with Timeline start at 1.0 seconds.
+    # So frame 0 should be at approximately 1.0 - 5/30 seconds.
+    expected_start = 1.0 - (5 / 30)
+    assert np.allclose(aligned_times[0], expected_start, atol=0.05)
+
+
+
+
+def test_load_camera_frame_times_missing_frame_times_file(tmp_path):
+    """Missing frame times file raises ValueError."""
+    from scipy.io import savemat
+
+    # Create Timeline.
+    timestamps = np.arange(0, 10, 0.001, dtype=np.float64)
+    timeline_data = {
+        "Timeline": {
+            "rawDAQTimestamps": timestamps,
+            "rawDAQData": np.ones((10000, 1), dtype=np.float64),
+            "hw": {"inputs": [{"name": "camSync", "arrayColumn": 1}]},
+        }
+    }
+    timeline_path = tmp_path / "Timeline.mat"
+    savemat(timeline_path, timeline_data)
+
+    # Create a dummy video file.
+    import av
+
+    video_path = tmp_path / "test.mj2"
+    container = av.open(str(video_path), mode="w", format="mov")
+    video_stream: av.video.stream.VideoStream = container.add_stream(
+        "jpeg2000", rate=30
+    )  # type: ignore[assignment]
+    video_stream.width = 100
+    video_stream.height = 100
+    video_stream.pix_fmt = "gray"
+
+    for i in range(10):
+        frame_data = np.ones((100, 100), dtype=np.uint8) * 100
+        frame = av.VideoFrame.from_ndarray(frame_data, format="gray")
+        for packet in video_stream.encode(frame):
+            container.mux(packet)
+
+    for packet in video_stream.encode():
+        container.mux(packet)
+    container.close()
+
+    frame_times_path = tmp_path / "nonexistent_frameTimes.mat"
+
+    with pytest.raises(
+        ValueError, match="frame_times_path argument must be a valid file path"
+    ):
+        load_camera_frame_times(frame_times_path, video_path, timeline_path)
+
+
+def test_load_camera_frame_times_missing_video_file(tmp_path):
+    """Missing video file raises ValueError."""
+    from scipy.io import savemat
+
+    # Create Timeline.
+    timestamps = np.arange(0, 10, 0.001, dtype=np.float64)
+    timeline_data = {
+        "Timeline": {
+            "rawDAQTimestamps": timestamps,
+            "rawDAQData": np.ones((10000, 1), dtype=np.float64),
+            "hw": {"inputs": [{"name": "camSync", "arrayColumn": 1}]},
+        }
+    }
+    timeline_path = tmp_path / "Timeline.mat"
+    savemat(timeline_path, timeline_data)
+
+    # Create frame_times file.
+    frame_times_data = {
+        "softData": {
+            "frameTime": np.arange(30) / 30.0,
+        }
+    }
+    frame_times_path = tmp_path / "frameTimes.mat"
+    savemat(frame_times_path, frame_times_data)
+
+    video_path = tmp_path / "nonexistent.mj2"
+
+    with pytest.raises(
+        ValueError, match="video_path argument must be a valid file path"
+    ):
+        load_camera_frame_times(frame_times_path, video_path, timeline_path)
+
+
+def test_load_camera_frame_times_missing_cam_sync_channel(
+    tmp_path, create_camera_test_files
+):
+    """Missing camSync channel raises ValueError."""
+    from scipy.io import savemat
+
+    frame_times_path, video_path, _ = create_camera_test_files
+
+    # Create Timeline without camSync channel.
+    timestamps = np.arange(0, 10, 0.001, dtype=np.float64)
+    timeline_data = {
+        "Timeline": {
+            "rawDAQTimestamps": timestamps,
+            "rawDAQData": np.ones((10000, 1), dtype=np.float64),
+            "hw": {"inputs": [{"name": "otherChannel", "arrayColumn": 1}]},
+        }
+    }
+    timeline_path = tmp_path / "Timeline_bad.mat"
+    savemat(timeline_path, timeline_data)
+
+    with pytest.raises(ValueError, match="Could not find 'camSync' channel"):
+        load_camera_frame_times(frame_times_path, video_path, timeline_path)
