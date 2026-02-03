@@ -5,7 +5,7 @@
    :no-members:
    :no-inherited-members:
 
-**Timeline utilities**:
+**Timeline Utilities**:
 
 .. currentmodule:: cortexlab_fusi_utils.io
 
@@ -17,9 +17,7 @@
     load_iq_block_times
     load_camera_frame_times
 
-**Behavioral loaders**:
-
-.. currentmodule:: cortexlab_fusi_utils.io
+**Behavioral Data Loaders**:
 
 .. autosummary::
    :toctree: generated/
@@ -30,10 +28,7 @@
     load_eye_position
     load_motion_svd
 
-
-**Derived metrics**:
-
-.. currentmodule:: cortexlab_fusi_utils.io
+**Derived Behavioral Metrics**:
 
 .. autosummary::
    :toctree: generated/
@@ -42,10 +37,7 @@
     compute_eye_movement
     compute_whisking
 
-
 **Utilities**:
-
-.. currentmodule:: cortexlab_fusi_utils.io
 
 .. autosummary::
    :toctree: generated/

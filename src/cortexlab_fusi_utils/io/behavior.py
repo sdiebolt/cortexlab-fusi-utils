@@ -30,7 +30,7 @@ def load_wheel_velocity(
         Path to the rotary encoder data file.
     timeline_path : str or pathlib.Path
         Path to the ``Timeline.mat`` file containing Timeline's data.
-    target_times : ndarray or None, optional
+    target_times : numpy.ndarray, optional
         Target time points for binning (typically fUSI frame times). If None, returns
         raw unbinned data at Timeline timestamps.
     diameter_cm : float, default: 20.0
@@ -40,7 +40,7 @@ def load_wheel_velocity(
     wheel_gain : float, default: 31.0
         Wheel gain in cm per rotation (unused, kept for compatibility).
     smooth_width_sec : float, default: 0.03
-        Width of the Gaussian smoothing kernel in seconds, or None for no smoothing.
+        Width of the Gaussian smoothing kernel in seconds, or ``None`` for no smoothing.
 
     Returns
     -------
@@ -348,7 +348,7 @@ def load_motion_svd(
         Path to the ``*_motSVD.npz`` file containing motion SVD data.
     timeline_path : str or pathlib.Path
         Path to the ``Timeline.mat`` file containing Timeline's data.
-    target_times : ndarray or None, optional
+    target_times : numpy.ndarray, optional
         Target time points for binning (typically fUSI frame times). If not provided,
         returns raw unbinned data at camera frame times.
     svd_type : str, default: "motion_tc"
