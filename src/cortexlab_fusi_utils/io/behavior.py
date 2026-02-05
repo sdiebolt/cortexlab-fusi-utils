@@ -97,9 +97,10 @@ def load_wheel_velocity(
     wheel_times = load_timeline_data(timeline_path)["timestamps"]
     dt = float(np.median(np.diff(wheel_times)))
 
-    wheel_velocity = np.insert(np.diff(position_cm), 0, 0) / dt
+    wheel_velocity = np.gradient(position_cm, dt)
 
-    # Gaussian smoothing is applied to avoid sharp transitions.
+    # Gaussian smoothing should generally be applied to avoid sharp transitions, since
+    # the wheel velocity signal comes from a rotary encoder with discrete steps.
     if smooth_width_sec is not None:
         wheel_velocity = gaussian_filter1d(wheel_velocity, smooth_width_sec / dt)
 
