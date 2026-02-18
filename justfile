@@ -5,12 +5,16 @@
 
 # Build documentation.
 docs:
-    uv run sphinx-build -j auto docs/ docs/_build/html
+    uv run zensical build
+
+# Serve documentation locally.
+serve-docs:
+    uv run zensical serve
 
 # Clean documentation build artifacts.
 clean-docs:
-    rm -rf docs/_build/
-    rm -rf docs/api/generated/
+    rm -rf site/
+    rm -rf .cache/
 
 # Run all tests.
 test:
@@ -26,6 +30,7 @@ pre-commit:
 
 # Aliases
 alias d := docs
+alias sd := serve-docs
 alias cd := clean-docs
 alias t := test
 alias tv := test-verbose
