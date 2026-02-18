@@ -20,7 +20,6 @@ test:
 test-verbose:
     uv run pytest tests/ -v
 
-
 # Run all pre-commit hooks.
 pre-commit:
     uv run prek run --all-files
