@@ -11,6 +11,8 @@ wheels/
 
 # Documentation
 _build/
+site/
+.cache/
 docs/api/generated/
 docs/auto_examples/
 docs/gallery/

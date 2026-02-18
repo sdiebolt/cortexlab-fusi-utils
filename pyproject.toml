@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "Samuel Le Meur-Diebolt", email = "samuel@diebolt.io" }
 ]
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "imageio[pyav]>=2.37.2",
     "imageio-ffmpeg>=0.6.0",
