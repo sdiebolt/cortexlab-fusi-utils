@@ -1,11 +1,9 @@
-"""Module for loading and processing behavioral data acquired on the fUSI rig."""
+"""Module for loading behavioral data acquired on the fUSI rig."""
 
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import signal
-from scipy.interpolate import interp1d
 from scipy.ndimage import gaussian_filter1d
 from scipy.stats import binned_statistic, zscore
 
@@ -107,10 +105,10 @@ def load_wheel_velocity(
     if target_times is None:
         return wheel_times, wheel_velocity
 
-    bin_edges = np.insert(
-        target_times,
-        len(target_times),
-        target_times[-1] + np.median(np.diff(target_times)),
+    bin_width = np.median(np.diff(target_times))
+    bin_edges = np.append(
+        target_times - bin_width / 2,
+        target_times[-1] + bin_width / 2,
     )
     binned_velocity = binned_statistic(
         wheel_times, wheel_velocity, statistic="mean", bins=bin_edges
@@ -231,12 +229,12 @@ def load_pupil_size(
     if target_times is None:
         return camera_times, pupil_size
 
-    # Bin to target times.
-    bin_edges = np.insert(
-        target_times,
-        len(target_times),
-        target_times[-1] + np.median(np.diff(target_times)),
+    bin_width = np.median(np.diff(target_times))
+    bin_edges = np.append(
+        target_times - bin_width / 2,
+        target_times[-1] + bin_width / 2,
     )
+
     binned_pupil = binned_statistic(
         camera_times, pupil_size, statistic="mean", bins=bin_edges
     ).statistic
@@ -315,21 +313,15 @@ def load_eye_position(
     if target_times is None:
         return camera_times, pupil_pos
 
-    bin_edges = np.insert(
-        target_times,
-        len(target_times),
-        target_times[-1] + np.median(np.diff(target_times)),
+    bin_width = np.median(np.diff(target_times))
+    bin_edges = np.append(
+        target_times - bin_width / 2,
+        target_times[-1] + bin_width / 2,
     )
 
-    binned_x = binned_statistic(
-        camera_times, pupil_pos[:, 0], statistic="mean", bins=bin_edges
-    ).statistic
-
-    binned_y = binned_statistic(
-        camera_times, pupil_pos[:, 1], statistic="mean", bins=bin_edges
-    ).statistic
-
-    binned_position = np.column_stack([binned_x, binned_y])
+    binned_position = binned_statistic(
+        camera_times, pupil_pos.T, statistic="mean", bins=bin_edges
+    ).statistic.T
 
     return target_times, binned_position
 
@@ -416,7 +408,6 @@ def load_motion_svd(
         camera_file_path, timeline_path, camera_key=svd_type
     )
 
-    n_components = svd_data.shape[1] if svd_data.ndim > 1 else 1
     if svd_data.ndim == 1:
         svd_data = svd_data[:, np.newaxis]
 
@@ -425,267 +416,17 @@ def load_motion_svd(
             svd_data = zscore(svd_data, axis=0, nan_policy="omit")
         return camera_times, svd_data
 
-    bin_edges = np.insert(
-        target_times,
-        len(target_times),
-        target_times[-1] + np.median(np.diff(target_times)),
+    bin_width = np.median(np.diff(target_times))
+    bin_edges = np.append(
+        target_times - bin_width / 2,
+        target_times[-1] + bin_width / 2,
     )
 
-    binned_components = np.zeros((len(target_times), n_components))
-    for i in range(n_components):
-        binned_components[:, i] = binned_statistic(
-            camera_times, svd_data[:, i], statistic="mean", bins=bin_edges
-        ).statistic
+    binned_components = binned_statistic(
+        camera_times, svd_data.T, statistic="mean", bins=bin_edges
+    ).statistic.T
 
     if apply_zscore:
         binned_components = zscore(binned_components, axis=0, nan_policy="omit")
 
     return target_times, binned_components
-
-
-def compute_eye_movement(
-    eye_position: NDArray[np.floating],
-    dt: float,
-) -> NDArray[np.float64]:
-    """Compute eye movement speed from position data.
-
-    Parameters
-    ----------
-    eye_position : (n_timepoints, 2) numpy.ndarray
-        Eye position as (x, y) coordinates in pixels.
-    dt : float
-        Time step between samples in seconds.
-
-    Returns
-    -------
-    (n_timepoints,) numpy.ndarray
-        Eye movement speed in pixels per second.
-
-    Notes
-    -----
-    Movement speed is computed as the Euclidean norm of position differences
-    divided by the time step: ``speed[i] = ||pos[i] - pos[i-1]|| / dt``.
-    The first value is set to 0.
-
-    Examples
-    --------
-    >>> times, eye_pos = load_eye_position(...)
-    >>> sampling_rate = 3.33  # Hz
-    >>> dt = 1 / sampling_rate
-    >>> eye_mvt = compute_eye_movement(eye_pos, dt)
-    """
-    if eye_position.ndim != 2 or eye_position.shape[1] != 2:
-        raise ValueError(
-            f"eye_position must be (n_timepoints, 2) array, got shape {eye_position.shape}"
-        )
-
-    dx = np.diff(eye_position[:, 0], prepend=eye_position[0, 0])
-    dy = np.diff(eye_position[:, 1], prepend=eye_position[0, 1])
-
-    # The movement speed is computed as the Euclidean distance over dt.
-    movement_speed = np.sqrt(dx**2 + dy**2) / dt
-
-    # We consider no movement before the first position.
-    movement_speed[0] = 0
-
-    return movement_speed
-
-
-def _interpolate_nans(
-    data: NDArray[np.floating],
-    limit: int | None = None,
-) -> NDArray[np.floating]:
-    """Interpolate NaN values in a 1D array.
-
-    Parameters
-    ----------
-    data : numpy.ndarray
-        Input data with potential NaN values.
-    limit : int, optional
-        Maximum number of consecutive NaNs to interpolate. Longer gaps are left as NaN.
-
-    Returns
-    -------
-    numpy.ndarray
-        Data with NaNs interpolated.
-    """
-    data = data.copy()
-    nans = np.isnan(data)
-
-    if not np.any(nans):
-        return data
-
-    if limit is not None:
-        nan_groups = np.split(
-            np.where(nans)[0], np.where(np.diff(np.where(nans)[0]) != 1)[0] + 1
-        )
-        for group in nan_groups:
-            if len(group) <= limit and len(group) > 0:
-                valid = ~nans
-                if np.any(valid):
-                    interp_func = interp1d(
-                        np.where(valid)[0],
-                        data[valid],
-                        kind="linear",
-                        bounds_error=False,
-                        fill_value="extrapolate",
-                    )
-                    data[group] = interp_func(group)
-    else:
-        valid = ~nans
-        if np.any(valid):
-            interp_func = interp1d(
-                np.where(valid)[0],
-                data[valid],
-                kind="linear",
-                bounds_error=False,
-                fill_value="extrapolate",
-            )
-            data[nans] = interp_func(np.where(nans)[0])
-
-    return data
-
-
-def _fill_nans(data: NDArray[np.floating]) -> NDArray[np.floating]:
-    """Fill remaining NaN values using forward fill.
-
-    Parameters
-    ----------
-    data : numpy.ndarray
-        Input data with potential NaN values.
-
-    Returns
-    -------
-    numpy.ndarray
-        Data with NaNs filled.
-    """
-    data = data.copy()
-    nans = np.isnan(data)
-
-    if not np.any(nans):
-        return data
-
-    valid_indices = np.where(~nans)[0]
-    if len(valid_indices) == 0:
-        return data
-
-    for i in range(len(data)):
-        if nans[i]:
-            # Find last valid value.
-            prev_valid = valid_indices[valid_indices < i]
-            if len(prev_valid) > 0:
-                data[i] = data[prev_valid[-1]]
-
-    return data
-
-
-def _normalize_min_max(data: NDArray[np.floating]) -> NDArray[np.float64]:
-    """Normalize data to ``[0, 1]`` range.
-
-    Parameters
-    ----------
-    data : numpy.ndarray
-        Input data.
-
-    Returns
-    -------
-    numpy.ndarray
-        Normalized data in ``[0, 1]`` range.
-    """
-    if np.all(np.isnan(data)):
-        return data.astype(np.float64)
-
-    data_min = np.nanmin(data)
-    data_max = np.nanmax(data)
-
-    if data_max - data_min == 0 or np.isnan(data_max) or np.isnan(data_min):
-        return np.zeros_like(data, dtype=np.float64)
-
-    return (data - data_min) / (data_max - data_min)
-
-
-def compute_whisking(
-    motion_svd: NDArray[np.floating],
-    wheel_velocity: NDArray[np.floating] | None = None,
-    sampling_rate: float | None = None,
-    verify_sign: bool = True,
-) -> NDArray[np.float64]:
-    """Compute whisking intensity from motion SVD data.
-
-    This function extracts whisking behavior from the first component of motion SVD
-    by finding the rest point (mode of the distribution) and computing deviation from
-    it.
-
-    Parameters
-    ----------
-    motion_svd : (n_timepoints,) or (n_timepoints, n_components) numpy.ndarray
-        Motion SVD coefficients. If 2D, only the first component is used.
-    wheel_velocity : (n_timepoints,) numpy.ndarray, optional
-        Wheel velocity data for sign verification. If provided and ``verify_sign=True``,
-        the whisking sign is flipped if negatively correlated with wheel at slow
-        timescales.
-    sampling_rate : float, optional
-        Sampling rate in Hertz. Used for filtering during sign verification. Required if
-        ``wheel_velocity`` is provided.
-    verify_sign : bool, default: True
-        Whether to verify and correct whisking sign against wheel velocity.
-
-    Returns
-    -------
-    (n_timepoints,) numpy.ndarray
-        Whisking intensity normalized to ``[0, 1]`` range.
-
-    Notes
-    -----
-    The whisking computation follows these steps:
-
-    1. Extract first SVD component (if 2D input).
-    2. Find rest point as the mode of the distribution using histogram.
-    3. Compute absolute deviation from rest point.
-    4. If wheel velocity provided and verify_sign=True: compute slow correlation
-       and flip sign if negatively correlated.
-    5. Normalize to ``[0, 1]`` range using percentiles (1st to 100th).
-
-    Examples
-    --------
-    >>> times, motion_svd = load_motion_svd(..., svd_type="motion_tc", apply_zscore=False)
-    >>> times, wheel = load_wheel_velocity(...)
-    >>> whisking = compute_whisking(motion_svd, wheel_velocity=wheel)
-    """
-    if motion_svd.ndim == 2:
-        motion_data = motion_svd[:, 0].copy()
-    else:
-        motion_data = motion_svd.copy()
-
-    # The resting position is assumed to be the most frequent value. It is used to
-    # compute absolute deviations representing whisking intensity.
-    bins = np.arange(-1, 1, 0.02)
-    hist, bin_edges = np.histogram(motion_data, bins=bins)
-    rest_point = bins[np.argmax(hist)]
-
-    whisking = np.abs(motion_data - rest_point)
-
-    # If provided, we can verify that whisking and wheel are positively correlated
-    # at slow timescales. If negatively correlated, we flip the sign of whisking.
-    if verify_sign and wheel_velocity is not None:
-        sos = signal.butter(3, 0.01, btype="lowpass", fs=sampling_rate, output="sos")
-
-        valid_mask = ~(np.isnan(wheel_velocity) | np.isnan(whisking))
-        if np.sum(valid_mask) > 0:
-            slow_wheel = signal.sosfiltfilt(sos, wheel_velocity[valid_mask])
-            slow_whisking = signal.sosfiltfilt(sos, whisking[valid_mask])
-
-            correlation = np.corrcoef(slow_wheel, slow_whisking)[0, 1]
-
-            # The threshold of -0.3 is arbitrary but indicates a moderate negative
-            # correlation.
-            if correlation < -0.3:
-                whisking = -whisking
-
-    whisking_normalized = (whisking - np.nanpercentile(whisking, 1)) / (
-        np.nanpercentile(whisking, 100) - np.nanpercentile(whisking, 1)
-    )
-
-    whisking_normalized = np.clip(whisking_normalized, 0, 1)
-
-    return whisking_normalized

@@ -11,16 +11,11 @@ __all__ = [
     "load_pupil_size",
     "load_eye_position",
     "load_motion_svd",
-    # Derived metrics.
-    "compute_eye_movement",
-    "compute_whisking",
     # Utilities.
     "check_path",
 ]
 
 from .behavior import (
-    compute_eye_movement,
-    compute_whisking,
     load_eye_position,
     load_motion_svd,
     load_pupil_size,
