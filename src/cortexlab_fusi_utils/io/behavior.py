@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter1d
 from scipy.stats import binned_statistic, zscore
@@ -19,7 +20,7 @@ def load_wheel_velocity(
     ticks_per_cycle: int = 4096,
     wheel_gain: float = 31.0,
     smooth_width_sec: float | None = 0.03,
-) -> tuple[NDArray[np.floating], NDArray[np.float64]]:
+) -> pd.DataFrame:
     """Load wheel velocity data from rotary encoder.
 
     Parameters
@@ -42,13 +43,13 @@ def load_wheel_velocity(
 
     Returns
     -------
-    times : (n_timepoints,) numpy.ndarray
-        Time points corresponding to the wheel velocity values. If `target_times` is
-        provided, this will be equal to `target_times`. Otherwise, it will be the
-        Timeline timestamps.
-    wheel_velocity : (n_timepoints,) numpy.ndarray
-        Wheel velocity in cm/s. If `target_times` is provided, returns binned data at
-        target times. Otherwise, returns raw data at Timeline timestamps.
+    pandas.DataFrame
+        DataFrame with a ``"time"``-named index and a single column:
+
+        - ``wheel_velocity``: wheel velocity in cm/s.
+
+        The index equals ``target_times`` when provided, otherwise the Timeline
+        timestamps.
 
     Raises
     ------
@@ -67,11 +68,12 @@ def load_wheel_velocity(
 
     >>> from cortexlab_fusi_utils.io import load_iq_block_times
     >>> block_times = load_iq_block_times("Timeline.mat")
-    >>> times, wheel = load_wheel_velocity("rotaryEncoder.raw.npy", "Timeline.mat", block_times)
+    >>> df = load_wheel_velocity("rotaryEncoder.raw.npy", "Timeline.mat", block_times)
+    >>> df["wheel_velocity"]
 
     Load raw unbinned wheel velocity at Timeline timestamps:
 
-    >>> times, wheel_raw = load_wheel_velocity("rotaryEncoder.raw.npy", "Timeline.mat")
+    >>> df = load_wheel_velocity("rotaryEncoder.raw.npy", "Timeline.mat")
     """
 
     rotary_encoder_path = check_path(
@@ -103,7 +105,10 @@ def load_wheel_velocity(
         wheel_velocity = gaussian_filter1d(wheel_velocity, smooth_width_sec / dt)
 
     if target_times is None:
-        return wheel_times, wheel_velocity
+        return pd.DataFrame(
+            {"wheel_velocity": wheel_velocity},
+            index=pd.Index(wheel_times, name="time"),
+        )
 
     bin_width = np.median(np.diff(target_times))
     bin_edges = np.append(
@@ -114,11 +119,17 @@ def load_wheel_velocity(
         wheel_times, wheel_velocity, statistic="mean", bins=bin_edges
     ).statistic
 
-    return target_times, binned_velocity
+    return pd.DataFrame(
+        {"wheel_velocity": binned_velocity},
+        index=pd.Index(target_times, name="time"),
+    )
 
 
 def _load_camera_data(
-    camera_file_path: str | Path, timeline_path: str | Path, camera_key: str
+    camera_file_path: str | Path,
+    timeline_path: str | Path,
+    camera_key: str,
+    cam_sync_channel_name: str = "camSync",
 ) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
     """Load camera data and frame times from Facemap ``motSVD.npz`` file.
 
@@ -130,6 +141,9 @@ def _load_camera_data(
         Path to the ``Timeline.mat`` file containing Timeline's data.
     camera_key : str
         Key in the NPZ file to load (e.g., ``"pupil_size"`` or ``"pupil_pos"``).
+    cam_sync_channel_name : str, default: ``"camSync"``
+        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        camera sync signal.
 
     Returns
     -------
@@ -147,7 +161,12 @@ def _load_camera_data(
     frame_times_path = session_path / f"{base_name}_frameTimes.mat"
     video_path = session_path / f"{base_name}.mj2"
 
-    camera_times = load_camera_frame_times(frame_times_path, video_path, timeline_path)
+    camera_times = load_camera_frame_times(
+        frame_times_path,
+        video_path,
+        timeline_path,
+        cam_sync_channel_name=cam_sync_channel_name,
+    )
 
     npz_data = np.load(camera_file_path)
     if camera_key not in npz_data:
@@ -173,7 +192,8 @@ def load_pupil_size(
     timeline_path: str | Path,
     target_times: NDArray[np.floating] | None = None,
     normalize_by_median: bool = True,
-) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+    cam_sync_channel_name: str = "camSync",
+) -> pd.DataFrame:
     """Load pupil size data from a Facemap ``motSVD.npz`` file.
 
     Parameters
@@ -187,17 +207,20 @@ def load_pupil_size(
         returns raw unbinned data at camera frame times.
     normalize_by_median : bool, default: True
         Whether to normalize pupil size by dividing by the median value.
+    cam_sync_channel_name : str, default: ``"camSync"``
+        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        camera sync signal.
 
     Returns
     -------
-    times : (n_timepoints,) numpy.ndarray
-        Time points corresponding to the pupil size values. If `target_times` is
-        provided, this will be equal to `target_times`. Otherwise, it will be the camera
+    pandas.DataFrame
+        DataFrame with a ``"time"``-named index and a single column:
+
+        - ``pupil_size``: pupil size in pixels, or normalized units if
+          `normalize_by_median` is ``True``.
+
+        The index equals ``target_times`` when provided, otherwise the camera
         frame times.
-    pupil_size : (n_timepoints,) numpy.ndarray
-        Pupil size values, in pixels or normalized units if `normalize_by_median` is
-        ``True``. If `target_times` is provided, returns binned data at target times.
-        Otherwise, returns raw data at camera frame times.
 
     Notes
     -----
@@ -211,14 +234,18 @@ def load_pupil_size(
     --------
     >>> from cortexlab_fusi_utils.io import load_iq_block_times
     >>> block_times = load_iq_block_times("Timeline.mat")
-    >>> times, pupil = load_pupil_size(
+    >>> df = load_pupil_size(
     ...     "2024-01-15_001_ALD020_eyeCamRight_motSVD.npz",
     ...     "Timeline.mat",
     ...     block_times
     ... )
+    >>> df["pupil_size"]
     """
     camera_times, pupil_size = _load_camera_data(
-        camera_file_path, timeline_path, camera_key="pupil_size"
+        camera_file_path,
+        timeline_path,
+        camera_key="pupil_size",
+        cam_sync_channel_name=cam_sync_channel_name,
     )
 
     if normalize_by_median:
@@ -227,7 +254,10 @@ def load_pupil_size(
             pupil_size = pupil_size / median_size
 
     if target_times is None:
-        return camera_times, pupil_size
+        return pd.DataFrame(
+            {"pupil_size": pupil_size},
+            index=pd.Index(camera_times, name="time"),
+        )
 
     bin_width = np.median(np.diff(target_times))
     bin_edges = np.append(
@@ -239,14 +269,18 @@ def load_pupil_size(
         camera_times, pupil_size, statistic="mean", bins=bin_edges
     ).statistic
 
-    return target_times, binned_pupil
+    return pd.DataFrame(
+        {"pupil_size": binned_pupil},
+        index=pd.Index(target_times, name="time"),
+    )
 
 
 def load_eye_position(
     camera_file_path: str | Path,
     timeline_path: str | Path,
     target_times: NDArray[np.floating] | None = None,
-) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+    cam_sync_channel_name: str = "camSync",
+) -> pd.DataFrame:
     """Load eye position data from a Facemap ``motSVD.npz`` file.
 
     Parameters
@@ -258,17 +292,20 @@ def load_eye_position(
     target_times : numpy.ndarray, optional
         Target time points for binning (typically fUSI frame times). If not provided,
         returns raw unbinned data at camera frame times.
+    cam_sync_channel_name : str, default: ``"camSync"``
+        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        camera sync signal.
 
     Returns
     -------
-    times : (n_timepoints,) numpy.ndarray
-        Time points corresponding to the eye position values. If `target_times` is
-        provided, this will be equal to `target_times`. Otherwise, it will be the camera
+    pandas.DataFrame
+        DataFrame with a ``"time"``-named index and two columns:
+
+        - ``x``: horizontal pupil position in pixels.
+        - ``y``: vertical pupil position in pixels.
+
+        The index equals ``target_times`` when provided, otherwise the camera
         frame times.
-    eye_position : (n_timepoints, 2) numpy.ndarray
-        Eye position as ``(x, y)`` coordinates in pixels. If `target_times` is provided,
-        returns binned data at target times. Otherwise, returns raw data at camera frame
-        times.
 
     Raises
     ------
@@ -290,28 +327,33 @@ def load_eye_position(
 
     >>> from cortexlab_fusi_utils.io import load_iq_block_times
     >>> block_times = load_iq_block_times("Timeline.mat")
-    >>> times, eye_pos = load_eye_position(
+    >>> df = load_eye_position(
     ...     "2024-01-15_001_ALD020_eyeCamRight_motSVD.npz",
     ...     "Timeline.mat",
     ...     block_times
     ... )
-    >>> # Access x and y coordinates.
-    >>> x_pos = eye_pos[:, 0]
-    >>> y_pos = eye_pos[:, 1]
+    >>> df["x"]
+    >>> df["y"]
 
     Load raw unbinned eye position at camera frame times:
 
-    >>> times, eye_pos_raw = load_eye_position(
+    >>> df = load_eye_position(
     ...     "2024-01-15_001_ALD020_eyeCamRight_motSVD.npz",
     ...     "Timeline.mat"
     ... )
     """
     camera_times, pupil_pos = _load_camera_data(
-        camera_file_path, timeline_path, camera_key="pupil_pos"
+        camera_file_path,
+        timeline_path,
+        camera_key="pupil_pos",
+        cam_sync_channel_name=cam_sync_channel_name,
     )
 
     if target_times is None:
-        return camera_times, pupil_pos
+        return pd.DataFrame(
+            {"x": pupil_pos[:, 0], "y": pupil_pos[:, 1]},
+            index=pd.Index(camera_times, name="time"),
+        )
 
     bin_width = np.median(np.diff(target_times))
     bin_edges = np.append(
@@ -323,7 +365,10 @@ def load_eye_position(
         camera_times, pupil_pos.T, statistic="mean", bins=bin_edges
     ).statistic.T
 
-    return target_times, binned_position
+    return pd.DataFrame(
+        {"x": binned_position[:, 0], "y": binned_position[:, 1]},
+        index=pd.Index(target_times, name="time"),
+    )
 
 
 def load_motion_svd(
@@ -332,7 +377,8 @@ def load_motion_svd(
     target_times: NDArray[np.floating] | None = None,
     svd_type: str = "motion_tc",
     apply_zscore: bool = True,
-) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+    cam_sync_channel_name: str = "camSync",
+) -> pd.DataFrame:
     """Load motion SVD coefficients from motSVD file.
 
     Parameters
@@ -349,17 +395,19 @@ def load_motion_svd(
         (raw video frames).
     apply_zscore : bool, default: True
         Whether to z-score each SVD component independently.
+    cam_sync_channel_name : str, default: ``"camSync"``
+        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        camera sync signal.
 
     Returns
     -------
-    times : (n_timepoints,) numpy.ndarray
-        Time points corresponding to the motion SVD coefficients. If `target_times` is
-        provided, this will be equal to `target_times`. Otherwise, it will be the camera
+    pandas.DataFrame
+        DataFrame with a ``"time"``-named index and one column per SVD component,
+        named ``component_00``, ``component_01``, etc. (zero-padded to the width
+        needed for the total number of components).
+
+        The index equals ``target_times`` when provided, otherwise the camera
         frame times.
-    motion_svd : (n_timepoints, n_components) numpy.ndarray
-        SVD coefficients. Each column is an SVD component. If `target_times` is
-        provided, returns binned data at target times. Otherwise, returns raw data at
-        camera frame times.
 
     Raises
     ------
@@ -382,18 +430,17 @@ def load_motion_svd(
 
     >>> from cortexlab_fusi_utils.io import load_iq_block_times
     >>> block_times = load_iq_block_times("Timeline.mat")
-    >>> times, motion_svd = load_motion_svd(
+    >>> df = load_motion_svd(
     ...     "2024-01-15_001_ALD020_frontCam_motSVD.npz",
     ...     "Timeline.mat",
     ...     block_times,
     ...     svd_type="motion_tc"
     ... )
-    >>> # Access individual components.
-    >>> first_component = motion_svd[:, 0]
+    >>> df["component_00"]
 
     Load raw unbinned motion SVD at camera frame times:
 
-    >>> times, motion_svd_raw = load_motion_svd(
+    >>> df = load_motion_svd(
     ...     "2024-01-15_001_ALD020_frontCam_motSVD.npz",
     ...     "Timeline.mat",
     ...     svd_type="motion_tc"
@@ -405,16 +452,27 @@ def load_motion_svd(
         )
 
     camera_times, svd_data = _load_camera_data(
-        camera_file_path, timeline_path, camera_key=svd_type
+        camera_file_path,
+        timeline_path,
+        camera_key=svd_type,
+        cam_sync_channel_name=cam_sync_channel_name,
     )
 
     if svd_data.ndim == 1:
         svd_data = svd_data[:, np.newaxis]
 
+    n_components = svd_data.shape[1]
+    width = len(str(n_components - 1))
+    columns = [f"component_{i:0{width}d}" for i in range(n_components)]
+
     if target_times is None:
         if apply_zscore:
             svd_data = zscore(svd_data, axis=0, nan_policy="omit")
-        return camera_times, svd_data
+        return pd.DataFrame(
+            svd_data,
+            columns=columns,
+            index=pd.Index(camera_times, name="time"),
+        )
 
     bin_width = np.median(np.diff(target_times))
     bin_edges = np.append(
@@ -429,4 +487,8 @@ def load_motion_svd(
     if apply_zscore:
         binned_components = zscore(binned_components, axis=0, nan_policy="omit")
 
-    return target_times, binned_components
+    return pd.DataFrame(
+        binned_components,
+        columns=columns,
+        index=pd.Index(target_times, name="time"),
+    )

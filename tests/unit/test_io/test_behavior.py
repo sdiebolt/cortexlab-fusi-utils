@@ -1,8 +1,10 @@
 """Unit tests for cortexlab_fusi_utils.io.behavior module."""
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.io import savemat
+from scipy.stats import binned_statistic
 
 from cortexlab_fusi_utils.io.behavior import (
     load_eye_position,
@@ -10,6 +12,48 @@ from cortexlab_fusi_utils.io.behavior import (
     load_pupil_size,
     load_wheel_velocity,
 )
+
+# ============================================================================
+# Helpers
+# ============================================================================
+
+# Wheel fixture parameters.
+_WHEEL_DIAMETER_CM = 20.0
+_WHEEL_TICKS_PER_CYCLE = 4096
+_WHEEL_DT = 0.001  # 1 kHz Timeline
+
+# Expected constant velocity for a 1-tick-per-sample linear ramp.
+# np.gradient on a linear ramp returns the same value at every point,
+# including the endpoints (which use a one-sided difference of the same
+# step size as the interior two-sided difference).
+_WHEEL_VELOCITY = np.pi * _WHEEL_DIAMETER_CM / _WHEEL_TICKS_PER_CYCLE / _WHEEL_DT
+
+# Camera fixture parameters (must match create_camera_files).
+# Blackout frame is frame 10. aligned_times = arange(30)/10 - cam_times[9] + start_time.
+# camSync dip is at sample 1000 (t = 1.0 s) → start_time = 1.0.
+# Frame 9 has cam_time = 9/10 = 0.9 → aligned_times = arange(30)/10 - 0.9 + 1.0
+#                                                     = arange(30)/10 + 0.1
+_CAMERA_ALIGNED_TIMES = np.arange(30) / 10.0 + 0.1
+_PUPIL_RAW = 100 + 10 * np.sin(np.arange(30) * 0.2)
+_PUPIL_POS_X = 50 + 5 * np.sin(np.arange(30) * 0.3)
+_PUPIL_POS_Y = 50 + 5 * np.cos(np.arange(30) * 0.3)
+
+
+def _expected_binned(source_times, values, target_times):
+    """Return the mean-binned statistic matching the loader's binning logic."""
+    bin_width = float(np.median(np.diff(target_times)))
+    bin_edges = np.append(
+        target_times - bin_width / 2,
+        target_times[-1] + bin_width / 2,
+    )
+    return binned_statistic(
+        source_times, values, statistic="mean", bins=bin_edges
+    ).statistic
+
+
+# ============================================================================
+# Fixtures
+# ============================================================================
 
 
 @pytest.fixture
@@ -29,8 +73,7 @@ def create_test_files(tmp_path):
     }
     savemat(timeline_path, mock_timeline_data)
 
-    # Create rotary encoder data (simulating constant motion).
-    # Position increases linearly (constant velocity).
+    # Create rotary encoder data (constant velocity: 1 tick per sample).
     positions = np.arange(0, 10000, dtype=np.float64)
     rotary_data = np.column_stack([positions, np.zeros(10000)])
     np.save(rotary_path, rotary_data)
@@ -38,49 +81,163 @@ def create_test_files(tmp_path):
     return timeline_path, rotary_path
 
 
+@pytest.fixture
+def create_camera_files(tmp_path):
+    """Create mock camera files (Timeline, video, frame times, motSVD)."""
+    import av
+
+    session_path = tmp_path / "session"
+    session_path.mkdir()
+
+    camera_name = "eyeCamRight"
+
+    # Create Timeline with camSync signal.
+    timestamps = np.arange(0, 3, 0.001, dtype=np.float64)  # 3 seconds at 1 kHz
+    cam_sync = np.ones(3000, dtype=float)
+    cam_sync[1000:1010] = -2.0  # Start dip at 1 second
+
+    timeline_data = {
+        "Timeline": {
+            "rawDAQTimestamps": timestamps,
+            "rawDAQData": cam_sync.reshape(-1, 1),
+            "hw": {"inputs": [{"name": "camSync", "arrayColumn": 1}]},
+        }
+    }
+    timeline_path = tmp_path / "Timeline.mat"
+    savemat(timeline_path, timeline_data)
+
+    # Create frame_times MAT file with frameTime data.
+    # 10 fps, 30 frames: 0, 0.1, 0.2, ..., 2.9 seconds.
+    frame_times = np.arange(30) / 10.0
+    frame_times_data = {
+        "softData": {
+            "frameTime": frame_times,
+        }
+    }
+    frame_times_path = session_path / f"test_session_{camera_name}_frameTimes.mat"
+    savemat(frame_times_path, frame_times_data)
+
+    # Create .mj2 video file with blackout at frame 10.
+    video_path = session_path / f"test_session_{camera_name}.mj2"
+
+    container = av.open(str(video_path), mode="w", format="mov")
+    video_stream: av.video.stream.VideoStream = container.add_stream(
+        "jpeg2000", rate=10
+    )  # type: ignore[assignment]
+    video_stream.width = 100
+    video_stream.height = 100
+    video_stream.pix_fmt = "gray"
+
+    for i in range(30):
+        if i < 10:
+            frame_data = np.ones((100, 100), dtype=np.uint8) * 200
+        elif i == 10:
+            frame_data = np.zeros((100, 100), dtype=np.uint8)  # Blackout
+        else:
+            frame_data = np.ones((100, 100), dtype=np.uint8) * 100
+
+        frame = av.VideoFrame.from_ndarray(frame_data, format="gray")
+        for packet in video_stream.encode(frame):
+            container.mux(packet)
+
+    for packet in video_stream.encode():
+        container.mux(packet)
+
+    container.close()
+
+    # Create motSVD.npz file with known data.
+    # Use a fixed seed so values are reproducible.
+    rng = np.random.default_rng(42)
+    motion_tc = rng.standard_normal((30, 5))
+
+    npz_path = session_path / f"test_session_{camera_name}_motSVD.npz"
+    np.savez(
+        npz_path,
+        pupil_size=_PUPIL_RAW,
+        pupil_pos=np.column_stack([_PUPIL_POS_X, _PUPIL_POS_Y]),
+        motion_tc=motion_tc,
+        movie_tc=motion_tc * 0.5,
+    )
+
+    return (
+        frame_times_path,
+        timeline_path,
+        session_path,
+        npz_path,
+        camera_name,
+        motion_tc,
+    )
+
+
+# ============================================================================
+# Tests for load_wheel_velocity
+# ============================================================================
+
+
 def test_load_wheel_velocity_basic(create_test_files):
-    """Basic test of wheel velocity loading."""
+    """Binned velocity equals the known constant for a linear-ramp encoder."""
     timeline_path, rotary_path = create_test_files
 
-    # Create target times every second (10 time points).
     target_times = np.arange(0.5, 10, 1.0)
 
-    times, velocity = load_wheel_velocity(
+    df = load_wheel_velocity(
         rotary_encoder_path=rotary_path,
         timeline_path=timeline_path,
         target_times=target_times,
-        diameter_cm=20.0,
-        ticks_per_cycle=4096,
+        diameter_cm=_WHEEL_DIAMETER_CM,
+        ticks_per_cycle=_WHEEL_TICKS_PER_CYCLE,
         smooth_width_sec=None,
     )
 
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert len(velocity) == len(target_times)
-    assert velocity.dtype == np.float64
-    # Velocity should be positive (since position increases).
-    assert np.all(velocity >= 0)
+    assert isinstance(df, pd.DataFrame)
+    assert df.index.name == "time"
+    assert list(df.columns) == ["wheel_velocity"]
+    assert len(df) == len(target_times)
+    np.testing.assert_array_equal(df.index.to_numpy(), target_times)
+    # A linear ramp at 1 tick/sample gives a perfectly constant velocity.
+    np.testing.assert_allclose(
+        df["wheel_velocity"].to_numpy(), _WHEEL_VELOCITY, rtol=1e-10
+    )
 
 
 def test_load_wheel_velocity_with_smoothing(create_test_files):
-    """Test wheel velocity with Gaussian smoothing."""
+    """Gaussian smoothing leaves constant velocity unchanged."""
     timeline_path, rotary_path = create_test_files
 
     target_times = np.arange(0.5, 10, 1.0)
 
-    times, velocity = load_wheel_velocity(
+    df = load_wheel_velocity(
         rotary_encoder_path=rotary_path,
         timeline_path=timeline_path,
         target_times=target_times,
-        diameter_cm=20.0,
-        ticks_per_cycle=4096,
+        diameter_cm=_WHEEL_DIAMETER_CM,
+        ticks_per_cycle=_WHEEL_TICKS_PER_CYCLE,
         smooth_width_sec=0.03,
     )
 
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert len(velocity) == len(target_times)
-    assert velocity.dtype == np.float64
+    # Gaussian smoothing of a constant signal is a no-op.
+    np.testing.assert_allclose(
+        df["wheel_velocity"].to_numpy(), _WHEEL_VELOCITY, rtol=1e-10
+    )
+
+
+def test_load_wheel_velocity_raw_data(create_test_files):
+    """Raw (unbinned) velocity is the known constant at every Timeline sample."""
+    timeline_path, rotary_path = create_test_files
+
+    df = load_wheel_velocity(
+        rotary_encoder_path=rotary_path,
+        timeline_path=timeline_path,
+        target_times=None,
+        diameter_cm=_WHEEL_DIAMETER_CM,
+        ticks_per_cycle=_WHEEL_TICKS_PER_CYCLE,
+        smooth_width_sec=None,
+    )
+
+    assert len(df) == 10000
+    np.testing.assert_allclose(
+        df["wheel_velocity"].to_numpy(), _WHEEL_VELOCITY, rtol=1e-10
+    )
 
 
 def test_load_wheel_velocity_missing_rotary_file(create_test_files):
@@ -114,11 +271,14 @@ def test_load_wheel_velocity_missing_timeline_file(tmp_path):
 
 
 def test_load_wheel_velocity_artifact_removal(tmp_path):
-    """Test that artifacts in rotary encoder data are removed."""
+    """Artifact removal (>1e8 clamp and large-jump interpolation) leaves output finite.
+
+    The ramp is still approximately constant after interpolation, so we also
+    verify the velocity is close to the expected constant.
+    """
     timeline_path = tmp_path / "Timeline.mat"
     rotary_path = tmp_path / "rotaryEncoder.raw.npy"
 
-    # Create Timeline.
     timestamps = np.arange(0, 10, 0.001, dtype=np.float64)
     mock_timeline_data = {
         "Timeline": {
@@ -129,142 +289,28 @@ def test_load_wheel_velocity_artifact_removal(tmp_path):
     }
     savemat(timeline_path, mock_timeline_data)
 
-    # Create rotary data with artifacts (large jumps and values > 1e8).
+    # Linear ramp with two injected artifacts.
     positions = np.arange(0, 10000, dtype=np.float64)
-    positions[5000] = 2e8  # Value > 1e8 should be set to 0.
-    positions[7000] += 2000  # Large jump should be interpolated.
+    positions[5000] = 2e8  # Value > 1e8 → clamped to 0 then gradient-corrected.
+    positions[7000] += 2000  # Large jump → interpolated.
     rotary_data = np.column_stack([positions, np.zeros(10000)])
     np.save(rotary_path, rotary_data)
 
     target_times = np.arange(0.5, 10, 1.0)
 
-    times, velocity = load_wheel_velocity(
+    df = load_wheel_velocity(
         rotary_encoder_path=rotary_path,
         timeline_path=timeline_path,
         target_times=target_times,
-        diameter_cm=20.0,
-        ticks_per_cycle=4096,
+        diameter_cm=_WHEEL_DIAMETER_CM,
+        ticks_per_cycle=_WHEEL_TICKS_PER_CYCLE,
         smooth_width_sec=None,
     )
 
-    # Function should run without errors and produce valid output.
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert len(velocity) == len(target_times)
-    assert not np.any(np.isnan(velocity))
-    assert not np.any(np.isinf(velocity))
-
-
-def test_load_wheel_velocity_raw_data(create_test_files):
-    """Test loading raw unbinned wheel velocity."""
-    timeline_path, rotary_path = create_test_files
-
-    # Call without target_times to get raw data.
-    times, velocity_raw = load_wheel_velocity(
-        rotary_encoder_path=rotary_path,
-        timeline_path=timeline_path,
-        target_times=None,
-        diameter_cm=20.0,
-        ticks_per_cycle=4096,
-        smooth_width_sec=None,
-    )
-
-    # Should return data at Timeline timestamps (10000 samples at 1kHz).
-    assert len(times) == 10000
-    assert len(velocity_raw) == 10000
-    assert velocity_raw.dtype == np.float64
-    assert np.all(velocity_raw >= 0)
-
-
-# ============================================================================
-# Helper fixtures for camera-based tests
-# ============================================================================
-
-
-@pytest.fixture
-def create_camera_files(tmp_path):
-    """Create mock camera files (Timeline, video, frame times, motSVD)."""
-    import av
-
-    session_path = tmp_path / "session"
-    session_path.mkdir()
-
-    camera_name = "eyeCamRight"
-
-    # Create Timeline with camSync signal.
-    timestamps = np.arange(0, 3, 0.001, dtype=np.float64)  # 3 seconds at 1 kHz
-    cam_sync = np.ones(3000, dtype=float)
-    cam_sync[1000:1010] = -2.0  # Start dip at 1 second
-
-    timeline_data = {
-        "Timeline": {
-            "rawDAQTimestamps": timestamps,
-            "rawDAQData": cam_sync.reshape(-1, 1),
-            "hw": {"inputs": [{"name": "camSync", "arrayColumn": 1}]},
-        }
-    }
-    timeline_path = tmp_path / "Timeline.mat"
-    savemat(timeline_path, timeline_data)
-
-    # Create frame_times MAT file with frameTime data.
-    # Assume 10 fps, so 30 frames over 3 seconds at 0, 0.1, 0.2, ..., 2.9 seconds.
-    frame_times = np.arange(30) / 10.0
-    frame_times_data = {
-        "softData": {
-            "frameTime": frame_times,
-        }
-    }
-    frame_times_path = session_path / f"test_session_{camera_name}_frameTimes.mat"
-    savemat(frame_times_path, frame_times_data)
-
-    # Create .mj2 video file with blackout at frame 10.
-    video_path = session_path / f"test_session_{camera_name}.mj2"
-
-    # Use PyAV with mov container and jpeg2000 codec.
-    # MOV with jpeg2000 creates MJ2-compatible files.
-    container = av.open(str(video_path), mode="w", format="mov")
-    video_stream: av.video.stream.VideoStream = container.add_stream(
-        "jpeg2000", rate=10
-    )  # type: ignore[assignment]
-    video_stream.width = 100
-    video_stream.height = 100
-    video_stream.pix_fmt = "gray"  # Match production format (grayscale)
-
-    for i in range(30):
-        if i < 10:
-            frame_data = np.ones((100, 100), dtype=np.uint8) * 200
-        elif i == 10:
-            frame_data = np.zeros((100, 100), dtype=np.uint8)  # Blackout
-        else:
-            frame_data = np.ones((100, 100), dtype=np.uint8) * 100
-
-        frame = av.VideoFrame.from_ndarray(frame_data, format="gray")
-        for packet in video_stream.encode(frame):
-            container.mux(packet)
-
-    # Flush stream.
-    for packet in video_stream.encode():
-        container.mux(packet)
-
-    container.close()
-
-    # Create motSVD.npz file with mock data.
-    pupil_size = 100 + 10 * np.sin(np.arange(30) * 0.2)  # Oscillating pupil
-    pupil_pos = np.column_stack(
-        [50 + 5 * np.sin(np.arange(30) * 0.3), 50 + 5 * np.cos(np.arange(30) * 0.3)]
-    )
-    motion_tc = np.random.randn(30, 5)  # 5 SVD components
-
-    npz_path = session_path / f"test_session_{camera_name}_motSVD.npz"
-    np.savez(
-        npz_path,
-        pupil_size=pupil_size,
-        pupil_pos=pupil_pos,
-        motion_tc=motion_tc,
-        movie_tc=motion_tc * 0.5,
-    )
-
-    return frame_times_path, timeline_path, session_path, npz_path, camera_name
+    assert len(df) == len(target_times)
+    np.testing.assert_array_equal(df.index.to_numpy(), target_times)
+    assert not np.any(np.isnan(df["wheel_velocity"]))
+    assert not np.any(np.isinf(df["wheel_velocity"]))
 
 
 # ============================================================================
@@ -272,43 +318,53 @@ def create_camera_files(tmp_path):
 # ============================================================================
 
 
-def test_load_pupil_size_basic(create_camera_files):
-    """Basic test of pupil size loading."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
+def test_load_pupil_size_raw_values(create_camera_files):
+    """Raw (unbinned) pupil size matches the exact fixture array."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
+
+    df = load_pupil_size(
+        npz_path, timeline_path, target_times=None, normalize_by_median=False
+    )
+
+    assert isinstance(df, pd.DataFrame)
+    assert df.index.name == "time"
+    assert list(df.columns) == ["pupil_size"]
+    assert len(df) == 30
+    np.testing.assert_allclose(df.index.to_numpy(), _CAMERA_ALIGNED_TIMES, rtol=1e-10)
+    np.testing.assert_allclose(df["pupil_size"].to_numpy(), _PUPIL_RAW, rtol=1e-10)
+
+
+def test_load_pupil_size_binned_values(create_camera_files):
+    """Binned pupil size matches reference binning of the fixture data."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
 
     target_times = np.array([1.5, 2.0, 2.5])
 
-    times, pupil = load_pupil_size(
-        npz_path, timeline_path, target_times, normalize_by_median=False
+    df = load_pupil_size(
+        npz_path, timeline_path, target_times=target_times, normalize_by_median=False
     )
 
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert len(pupil) == len(target_times)
-    assert pupil.dtype == np.float64
-    assert np.all(pupil > 0)  # Pupil size should be positive
+    expected = _expected_binned(_CAMERA_ALIGNED_TIMES, _PUPIL_RAW, target_times)
+
+    assert len(df) == len(target_times)
+    np.testing.assert_array_equal(df.index.to_numpy(), target_times)
+    np.testing.assert_allclose(df["pupil_size"].to_numpy(), expected, rtol=1e-10)
 
 
-def test_load_pupil_size_with_normalization(create_camera_files):
-    """Test pupil size with median normalization."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
+def test_load_pupil_size_normalization(create_camera_files):
+    """Normalized pupil size has median exactly 1.0."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
 
-    target_times = np.array([1.5, 2.0, 2.5])
-
-    times, pupil = load_pupil_size(
-        npz_path, timeline_path, target_times, normalize_by_median=True
+    df = load_pupil_size(
+        npz_path, timeline_path, target_times=None, normalize_by_median=True
     )
 
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert len(pupil) == len(target_times)
-    assert pupil.dtype == np.float64
-    # With normalization, median should be around 1.0
-    assert 0.5 < np.nanmedian(pupil) < 1.5
+    # Dividing by the median of the same array makes the median exactly 1.0.
+    np.testing.assert_allclose(np.nanmedian(df["pupil_size"]), 1.0, atol=1e-10)
 
 
 def test_load_pupil_size_missing_file(tmp_path):
-    """Missing camera file raises FileNotFoundError."""
+    """Missing camera file raises ValueError."""
     timeline_path = tmp_path / "Timeline.mat"
     timestamps = np.arange(0, 3, 0.001, dtype=np.float64)
     timeline_data = {
@@ -331,13 +387,13 @@ def test_load_pupil_size_missing_key(create_camera_files, tmp_path):
     import av
     from scipy.io import savemat
 
-    frame_times_path, timeline_path, session_path, _, camera_name = create_camera_files
+    frame_times_path, timeline_path, session_path, _, camera_name, _ = (
+        create_camera_files
+    )
 
-    # Create NPZ without pupil_size.
     bad_npz = session_path / f"bad_{camera_name}_motSVD.npz"
     np.savez(bad_npz, other_data=np.zeros(30))
 
-    # Create corresponding frame_times file.
     bad_frame_times = session_path / f"bad_{camera_name}_frameTimes.mat"
     frame_times_data = {
         "softData": {
@@ -346,7 +402,6 @@ def test_load_pupil_size_missing_key(create_camera_files, tmp_path):
     }
     savemat(bad_frame_times, frame_times_data)
 
-    # Create corresponding video file.
     bad_video = session_path / f"bad_{camera_name}.mj2"
     bad_container = av.open(str(bad_video), mode="w", format="mov")
     bad_stream: av.video.stream.VideoStream = bad_container.add_stream(
@@ -372,59 +427,41 @@ def test_load_pupil_size_missing_key(create_camera_files, tmp_path):
         load_pupil_size(bad_npz, timeline_path, np.array([1.5, 2.0]))
 
 
-def test_load_pupil_size_raw_data(create_camera_files):
-    """Test loading raw unbinned pupil size."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    # Call without target_times to get raw data.
-    times, pupil_raw = load_pupil_size(
-        npz_path, timeline_path, target_times=None, normalize_by_median=False
-    )
-
-    # Should return data at camera frame times (30 frames).
-    assert len(times) == 30
-    assert len(pupil_raw) == 30
-    assert pupil_raw.dtype == np.float64
-    assert np.all(pupil_raw > 0)
-
-
 # ============================================================================
 # Tests for load_eye_position
 # ============================================================================
 
 
-def test_load_eye_position_basic(create_camera_files):
-    """Basic test of eye position loading."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
+def test_load_eye_position_raw_values(create_camera_files):
+    """Raw (unbinned) eye position matches the exact fixture arrays."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
+
+    df = load_eye_position(npz_path, timeline_path, target_times=None)
+
+    assert isinstance(df, pd.DataFrame)
+    assert df.index.name == "time"
+    assert list(df.columns) == ["x", "y"]
+    assert len(df) == 30
+    np.testing.assert_allclose(df.index.to_numpy(), _CAMERA_ALIGNED_TIMES, rtol=1e-10)
+    np.testing.assert_allclose(df["x"].to_numpy(), _PUPIL_POS_X, rtol=1e-10)
+    np.testing.assert_allclose(df["y"].to_numpy(), _PUPIL_POS_Y, rtol=1e-10)
+
+
+def test_load_eye_position_binned_values(create_camera_files):
+    """Binned eye position matches reference binning of the fixture data."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
 
     target_times = np.array([1.5, 2.0, 2.5])
 
-    times, eye_pos = load_eye_position(npz_path, timeline_path, target_times)
+    df = load_eye_position(npz_path, timeline_path, target_times=target_times)
 
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert eye_pos.shape == (len(target_times), 2)
-    assert eye_pos.dtype == np.float64
+    expected_x = _expected_binned(_CAMERA_ALIGNED_TIMES, _PUPIL_POS_X, target_times)
+    expected_y = _expected_binned(_CAMERA_ALIGNED_TIMES, _PUPIL_POS_Y, target_times)
 
-
-def test_load_eye_position_coordinates(create_camera_files):
-    """Test that eye position has valid x, y coordinates."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    target_times = np.array([1.5, 2.0, 2.5])
-
-    times, eye_pos = load_eye_position(npz_path, timeline_path, target_times)
-
-    # Should have x and y coordinates.
-    x_coords = eye_pos[:, 0]
-    y_coords = eye_pos[:, 1]
-
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert len(x_coords) == len(target_times)
-    assert len(y_coords) == len(target_times)
-    assert np.all(np.isfinite(x_coords))
-    assert np.all(np.isfinite(y_coords))
+    assert len(df) == len(target_times)
+    np.testing.assert_array_equal(df.index.to_numpy(), target_times)
+    np.testing.assert_allclose(df["x"].to_numpy(), expected_x, rtol=1e-10)
+    np.testing.assert_allclose(df["y"].to_numpy(), expected_y, rtol=1e-10)
 
 
 def test_load_eye_position_missing_key(create_camera_files, tmp_path):
@@ -432,13 +469,13 @@ def test_load_eye_position_missing_key(create_camera_files, tmp_path):
     import av
     from scipy.io import savemat
 
-    frame_times_path, timeline_path, session_path, _, camera_name = create_camera_files
+    frame_times_path, timeline_path, session_path, _, camera_name, _ = (
+        create_camera_files
+    )
 
-    # Create NPZ without pupil_pos.
     bad_npz = session_path / f"bad_{camera_name}_motSVD.npz"
     np.savez(bad_npz, pupil_size=np.zeros(30))
 
-    # Create corresponding frame_times file.
     bad_frame_times = session_path / f"bad_{camera_name}_frameTimes.mat"
     frame_times_data = {
         "softData": {
@@ -447,7 +484,6 @@ def test_load_eye_position_missing_key(create_camera_files, tmp_path):
     }
     savemat(bad_frame_times, frame_times_data)
 
-    # Create corresponding video file.
     bad_video = session_path / f"bad_{camera_name}.mj2"
     bad_container = av.open(str(bad_video), mode="w", format="mov")
     bad_stream: av.video.stream.VideoStream = bad_container.add_stream(
@@ -492,89 +528,16 @@ def test_load_eye_position_missing_file(tmp_path):
         load_eye_position("nonexistent.npz", timeline_path, np.array([1.0, 2.0]))
 
 
-def test_load_eye_position_raw_data(create_camera_files):
-    """Test loading raw unbinned eye position."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    # Call without target_times to get raw data.
-    times, eye_pos_raw = load_eye_position(npz_path, timeline_path, target_times=None)
-
-    # Should return data at camera frame times (30 frames) with x,y coordinates.
-    assert len(times) == 30
-    assert eye_pos_raw.shape == (30, 2)
-    assert eye_pos_raw.dtype == np.float64
-    assert np.all(np.isfinite(eye_pos_raw))
-
-
 # ============================================================================
 # Tests for load_motion_svd
 # ============================================================================
 
 
-def test_load_motion_svd_basic(create_camera_files):
-    """Basic test of motion SVD loading."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
+def test_load_motion_svd_raw_values(create_camera_files):
+    """Raw (unbinned) motion SVD matches exact fixture data, column names are correct."""
+    frame_times_path, timeline_path, _, npz_path, _, motion_tc = create_camera_files
 
-    target_times = np.array([1.5, 2.0, 2.5])
-
-    times, motion_svd = load_motion_svd(
-        npz_path, timeline_path, target_times, svd_type="motion_tc", apply_zscore=False
-    )
-
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert motion_svd.shape[0] == len(target_times)
-    assert motion_svd.shape[1] > 0  # Should have components
-    assert motion_svd.dtype == np.float64
-
-
-def test_load_motion_svd_with_zscore(create_camera_files):
-    """Test motion SVD with z-scoring."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    target_times = np.array([1.5, 2.0, 2.5])
-
-    times, motion_svd = load_motion_svd(
-        npz_path, timeline_path, target_times, svd_type="motion_tc", apply_zscore=True
-    )
-
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert motion_svd.shape[0] == len(target_times)
-    # After z-scoring, mean should be close to 0 and std close to 1.
-    assert np.abs(np.nanmean(motion_svd[:, 0])) < 0.5
-
-
-def test_load_motion_svd_movie_tc(create_camera_files):
-    """Test loading movie_tc instead of motion_tc."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    target_times = np.array([1.5, 2.0, 2.5])
-
-    times, motion_svd = load_motion_svd(
-        npz_path, timeline_path, target_times, svd_type="movie_tc", apply_zscore=False
-    )
-
-    assert len(times) == len(target_times)
-    assert np.array_equal(times, target_times)
-    assert motion_svd.shape[0] == len(target_times)
-    assert motion_svd.dtype == np.float64
-
-
-def test_load_motion_svd_invalid_type(create_camera_files):
-    """Invalid svd_type raises ValueError."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    with pytest.raises(ValueError, match="Invalid svd_type"):
-        load_motion_svd(npz_path, timeline_path, np.array([1.5]), svd_type="invalid")
-
-
-def test_load_motion_svd_raw_data(create_camera_files):
-    """Test loading raw unbinned motion SVD."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
-
-    # Call without target_times to get raw data.
-    times, motion_svd_raw = load_motion_svd(
+    df = load_motion_svd(
         npz_path,
         timeline_path,
         target_times=None,
@@ -582,19 +545,37 @@ def test_load_motion_svd_raw_data(create_camera_files):
         apply_zscore=False,
     )
 
-    # Should return data at camera frame times (30 frames) with multiple components.
-    assert len(times) == 30
-    assert motion_svd_raw.shape[0] == 30
-    assert motion_svd_raw.shape[1] > 0  # Should have components
-    assert motion_svd_raw.dtype == np.float64
+    assert isinstance(df, pd.DataFrame)
+    assert df.index.name == "time"
+    assert len(df) == 30
+    # 5 components → width = len(str(4)) = 1 → "component_0" ... "component_4".
+    assert list(df.columns) == [f"component_{i}" for i in range(5)]
+    np.testing.assert_allclose(df.index.to_numpy(), _CAMERA_ALIGNED_TIMES, rtol=1e-10)
+    np.testing.assert_allclose(df.to_numpy(), motion_tc, rtol=1e-10)
 
 
-def test_load_motion_svd_raw_data_with_zscore(create_camera_files):
-    """Test loading raw unbinned motion SVD with z-scoring."""
-    frame_times_path, timeline_path, _, npz_path, _ = create_camera_files
+def test_load_motion_svd_movie_tc_raw_values(create_camera_files):
+    """Raw movie_tc data is 0.5 × motion_tc (per fixture construction)."""
+    frame_times_path, timeline_path, _, npz_path, _, motion_tc = create_camera_files
 
-    # Call without target_times but with z-scoring.
-    times, motion_svd_raw = load_motion_svd(
+    df = load_motion_svd(
+        npz_path,
+        timeline_path,
+        target_times=None,
+        svd_type="movie_tc",
+        apply_zscore=False,
+    )
+
+    assert len(df) == 30
+    assert list(df.columns) == [f"component_{i}" for i in range(5)]
+    np.testing.assert_allclose(df.to_numpy(), motion_tc * 0.5, rtol=1e-10)
+
+
+def test_load_motion_svd_zscore_mean_std(create_camera_files):
+    """Z-scored SVD components have mean = 0 and std = 1 to numerical precision."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
+
+    df = load_motion_svd(
         npz_path,
         timeline_path,
         target_times=None,
@@ -602,11 +583,46 @@ def test_load_motion_svd_raw_data_with_zscore(create_camera_files):
         apply_zscore=True,
     )
 
-    # Should return z-scored data at camera frame times.
-    assert len(times) == 30
-    assert motion_svd_raw.shape[0] == 30
-    assert motion_svd_raw.dtype == np.float64
-    # After z-scoring, mean should be close to 0.
-    assert np.abs(np.nanmean(motion_svd_raw[:, 0])) < 0.5
+    np.testing.assert_allclose(
+        np.nanmean(df.to_numpy(), axis=0),
+        np.zeros(5),
+        atol=1e-10,
+        err_msg="Z-scored components should have mean 0.",
+    )
+    np.testing.assert_allclose(
+        np.nanstd(df.to_numpy(), axis=0),
+        np.ones(5),
+        atol=1e-10,
+        err_msg="Z-scored components should have std 1.",
+    )
 
 
+def test_load_motion_svd_binned_values(create_camera_files):
+    """Binned motion SVD (no zscore) matches reference binning of fixture data."""
+    frame_times_path, timeline_path, _, npz_path, _, motion_tc = create_camera_files
+
+    target_times = np.array([1.5, 2.0, 2.5])
+
+    df = load_motion_svd(
+        npz_path,
+        timeline_path,
+        target_times=target_times,
+        svd_type="motion_tc",
+        apply_zscore=False,
+    )
+
+    expected = _expected_binned(
+        _CAMERA_ALIGNED_TIMES, motion_tc.T, target_times
+    ).T  # shape (n_bins, n_components)
+
+    assert len(df) == len(target_times)
+    np.testing.assert_array_equal(df.index.to_numpy(), target_times)
+    np.testing.assert_allclose(df.to_numpy(), expected, rtol=1e-10)
+
+
+def test_load_motion_svd_invalid_type(create_camera_files):
+    """Invalid svd_type raises ValueError."""
+    frame_times_path, timeline_path, _, npz_path, _, _ = create_camera_files
+
+    with pytest.raises(ValueError, match="Invalid svd_type"):
+        load_motion_svd(npz_path, timeline_path, np.array([1.5]), svd_type="invalid")

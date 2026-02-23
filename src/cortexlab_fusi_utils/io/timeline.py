@@ -128,7 +128,10 @@ def load_timeline_data(timeline_path: str | Path) -> TimelineDataDict:
     }
 
 
-def load_iq_block_times(timeline_path: str | Path) -> npt.NDArray[np.floating]:
+def load_iq_block_times(
+    timeline_path: str | Path,
+    neural_frames_channel_name: str = "neuralFrames",
+) -> npt.NDArray[np.floating]:
     """Load beamformed IQ block onset times from Timeline.
 
     Extracts the timing of each IQ acquisition block from the Timeline recording. Using
@@ -139,6 +142,9 @@ def load_iq_block_times(timeline_path: str | Path) -> npt.NDArray[np.floating]:
     ----------
     timeline_path : str or pathlib.Path
         Path to the ``Timeline.mat`` file containing Timeline's data.
+    neural_frames_channel_name : str, default: ``"neuralFrames"``
+        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        neural frames TTL signal.
 
     Returns
     -------
@@ -170,12 +176,13 @@ def load_iq_block_times(timeline_path: str | Path) -> npt.NDArray[np.floating]:
 
     neural_frames_column = None
     for input_channel in input_channels:
-        if input_channel["name"] == "neuralFrames":
+        if input_channel["name"] == neural_frames_channel_name:
             neural_frames_column = input_channel["arrayColumn"] - 1
             break
     if neural_frames_column is None:
         raise ValueError(
-            "Could not find 'neuralFrames' channel in Timeline data inputs."
+            f"Could not find '{neural_frames_channel_name}' channel in Timeline data "
+            "inputs."
         )
 
     # Handle both 1D and 2D arrays (scipy.io.loadmat squeezes single-column data).
@@ -196,6 +203,7 @@ def load_camera_frame_times(
     video_path: str | Path,
     timeline_path: str | Path,
     ratio_detection: float = 0.5,
+    cam_sync_channel_name: str = "camSync",
 ) -> npt.NDArray[np.floating]:
     """Load camera frame times synchronized to Timeline.
 
@@ -215,6 +223,9 @@ def load_camera_frame_times(
     ratio_detection : float, default: 0.5
         Intensity ratio threshold for blackout detection. Frames with mean intensity
         below ``ratio_detection * reference_intensity`` are considered part of the blackout.
+    cam_sync_channel_name : str, default: ``"camSync"``
+        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        camera sync signal.
 
     Returns
     -------
@@ -272,12 +283,14 @@ def load_camera_frame_times(
 
     cam_sync_column = None
     for input_channel in input_channels:
-        if input_channel["name"] == "camSync":
+        if input_channel["name"] == cam_sync_channel_name:
             cam_sync_column = input_channel["arrayColumn"] - 1
             break
 
     if cam_sync_column is None:
-        raise ValueError("Could not find 'camSync' channel in Timeline data inputs.")
+        raise ValueError(
+            f"Could not find '{cam_sync_channel_name}' channel in Timeline data inputs."
+        )
 
     if daq_data.ndim == 1:
         cam_sync = daq_data

@@ -1,6 +1,8 @@
 """Loading utilities for fUSI-related data."""
 
 __all__ = [
+    # Doric fiber photometry loaders.
+    "load_doric",
     # Timeline utilities.
     "load_iq_block_times",
     "load_timeline_data",
@@ -21,6 +23,7 @@ from .behavior import (
     load_pupil_size,
     load_wheel_velocity,
 )
+from .doric import load_doric
 from .timeline import (
     TimelineDataDict,
     load_camera_frame_times,
