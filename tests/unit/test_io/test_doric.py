@@ -346,24 +346,22 @@ class TestLoadDoricDiscardInitialDuration:
             timeline_path=timeline_path,
             correct_photobleaching=False,
         )
-        with pytest.warns(UserWarning, match="Flipper switch count mismatch"):
-            df_discarded = load_doric(
-                mock_doric_file,
-                signal_name="AIN01",
-                timeline_path=timeline_path,
-                correct_photobleaching=False,
-                discard_initial_duration=2.0,
-            )
+        df_discarded = load_doric(
+            mock_doric_file,
+            signal_name="AIN01",
+            timeline_path=timeline_path,
+            correct_photobleaching=False,
+            discard_initial_duration=2.0,
+        )
         assert len(df_discarded) < len(df_full)
 
     def test_discard_removes_early_timestamps(
         self, mock_doric_file: Path, mock_timeline_factory
     ) -> None:
-        """Output ends earlier when initial samples (including flipper pulses) are discarded.
+        """Discarding initial duration raises the minimum output timestamp.
 
-        Discarding the first 2 s of the raw Doric recording removes the first
-        flipper pulse (at t=1 s), which shifts the aligned overlap window
-        forward in Timeline time and shortens the output.
+        Discarding 2 s after Timeline alignment drops samples with
+        Timeline time < (aligned_start + 2 s), so index.min() increases.
         """
         timeline_path = mock_timeline_factory()
         df_full = load_doric(
@@ -372,15 +370,14 @@ class TestLoadDoricDiscardInitialDuration:
             timeline_path=timeline_path,
             correct_photobleaching=False,
         )
-        with pytest.warns(UserWarning, match="Flipper switch count mismatch"):
-            df_discarded = load_doric(
-                mock_doric_file,
-                signal_name="AIN01",
-                timeline_path=timeline_path,
-                correct_photobleaching=False,
-                discard_initial_duration=2.0,
-            )
-        assert df_discarded.index.max() < df_full.index.max()
+        df_discarded = load_doric(
+            mock_doric_file,
+            signal_name="AIN01",
+            timeline_path=timeline_path,
+            correct_photobleaching=False,
+            discard_initial_duration=2.0,
+        )
+        assert df_discarded.index.min() > df_full.index.min()
 
     def test_zero_discard_unchanged(
         self, mock_doric_file: Path, mock_timeline_factory

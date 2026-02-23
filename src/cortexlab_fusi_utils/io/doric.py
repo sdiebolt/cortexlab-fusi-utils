@@ -583,11 +583,12 @@ def load_doric(
     Runs the complete preprocessing pipeline:
 
     1. **Load** raw signals from the ``.doric`` HDF5 file.
-    2. **Discard initial duration** (optional) — removes the leading segment of
-       the recording before any alignment or demultiplexing (e.g., to avoid
-       LED switch-on artefacts).
-    3. **Align to Timeline** — maps Doric timestamps to the Rigbox Timeline
+    2. **Align to Timeline** — maps Doric timestamps to the Rigbox Timeline
        reference frame using a shared TTL sync signal (flipper).
+    3. **Discard initial duration** (optional) — removes the leading segment of
+       the Timeline-aligned recording (e.g., to avoid LED switch-on artefacts).
+       Performed after alignment so that all flipper pulses are available during
+       the alignment step.
     4. **Demultiplex** — separates the raw multiplexed detector output into the
        465 nm (calcium-sensitive) and 405 nm (isosbestic control) channels based
        on the LED control signals.
@@ -690,8 +691,17 @@ def load_doric(
             f"Available: {list(recording.analog_signals.keys())}."
         )
 
-    # Discard the leading segment before Timeline alignment and demultiplexing (e.g., to
-    # remove LED switch-on artefacts).
+    recording = _align_recording_to_timeline(
+        recording,
+        timeline_path,
+        flipper_signal_name=flipper_signal_name,
+        flipper_channel_name=flipper_channel_name,
+    )
+
+    # Discard the leading segment after Timeline alignment so that all flipper pulses
+    # are available during alignment (avoiding switch-count mismatches). The discard
+    # removes LED switch-on artefacts before demultiplexing and photobleaching
+    # correction, which is the intended use case.
     if discard_initial_duration > 0.0:
         start_time = recording.time[0] + discard_initial_duration
         valid = recording.time >= start_time
@@ -702,13 +712,6 @@ def load_doric(
                 f"({recording.time[-1] - recording.time[0]:.2f}s)."
             )
         recording = recording.slice(valid)
-
-    recording = _align_recording_to_timeline(
-        recording,
-        timeline_path,
-        flipper_signal_name=flipper_signal_name,
-        flipper_channel_name=flipper_channel_name,
-    )
 
     raw_signal = recording.analog_signals[signal_name]
     led_465 = recording.get_led(led_465_name)
