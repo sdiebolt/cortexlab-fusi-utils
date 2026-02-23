@@ -346,13 +346,14 @@ class TestLoadDoricDiscardInitialDuration:
             timeline_path=timeline_path,
             correct_photobleaching=False,
         )
-        df_discarded = load_doric(
-            mock_doric_file,
-            signal_name="AIN01",
-            timeline_path=timeline_path,
-            correct_photobleaching=False,
-            discard_initial_duration=2.0,
-        )
+        with pytest.warns(UserWarning, match="Flipper switch count mismatch"):
+            df_discarded = load_doric(
+                mock_doric_file,
+                signal_name="AIN01",
+                timeline_path=timeline_path,
+                correct_photobleaching=False,
+                discard_initial_duration=2.0,
+            )
         assert len(df_discarded) < len(df_full)
 
     def test_discard_removes_early_timestamps(
@@ -371,13 +372,14 @@ class TestLoadDoricDiscardInitialDuration:
             timeline_path=timeline_path,
             correct_photobleaching=False,
         )
-        df_discarded = load_doric(
-            mock_doric_file,
-            signal_name="AIN01",
-            timeline_path=timeline_path,
-            correct_photobleaching=False,
-            discard_initial_duration=2.0,
-        )
+        with pytest.warns(UserWarning, match="Flipper switch count mismatch"):
+            df_discarded = load_doric(
+                mock_doric_file,
+                signal_name="AIN01",
+                timeline_path=timeline_path,
+                correct_photobleaching=False,
+                discard_initial_duration=2.0,
+            )
         assert df_discarded.index.max() < df_full.index.max()
 
     def test_zero_discard_unchanged(
