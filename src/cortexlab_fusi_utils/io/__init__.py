@@ -1,6 +1,9 @@
 """Loading utilities for fUSI-related data."""
 
 __all__ = [
+    # AUTC metadata loader.
+    "AUTCMetadata",
+    "load_autc_metadata",
     # Doric fiber photometry loaders.
     "load_doric",
     # Timeline utilities.
@@ -17,6 +20,7 @@ __all__ = [
     "check_path",
 ]
 
+from .autc import AUTCMetadata, load_autc_metadata
 from .behavior import (
     load_eye_position,
     load_motion_svd,
