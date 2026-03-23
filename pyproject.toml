@@ -1,6 +1,6 @@
 [project]
 name = "cortexlab-fusi-utils"
-version = "0.3.0"
+version = "0.4.0"
 description = "Utilities for fUSI data processing in the Cortexlab."
 readme = "README.md"
 authors = [
@@ -72,4 +72,3 @@ addopts = [
 filterwarnings = [
     "ignore::DeprecationWarning:copy",
 ]
-
