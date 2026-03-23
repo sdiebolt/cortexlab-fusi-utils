@@ -1,5 +1,7 @@
 """Computation functions for eye tracking behavioral data."""
 
+from typing import Any, cast
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.interpolate import interp1d
@@ -57,19 +59,25 @@ def _interpolate_nans(
     data: NDArray[np.floating],
     limit: int | None = None,
 ) -> NDArray[np.floating]:
-    """Interpolate NaN values in a 1D array.
+    """Interpolate NaN values in a one-dimensional array.
 
     Parameters
     ----------
-    data : numpy.ndarray
+    data : (n_samples,) numpy.ndarray
         Input data with potential NaN values.
     limit : int, optional
         Maximum number of consecutive NaNs to interpolate. Longer gaps are left as NaN.
 
     Returns
     -------
-    numpy.ndarray
-        Data with NaNs interpolated.
+    (n_samples,) numpy.ndarray
+        Copy of ``data`` with eligible NaN runs filled by linear interpolation.
+
+    Notes
+    -----
+    When ``limit`` is ``None``, all NaN samples are interpolated provided at
+    least one valid sample exists. When ``limit`` is specified, only NaN runs of
+    length ``<= limit`` are filled.
     """
     data = data.copy()
     nans = np.isnan(data)
@@ -90,7 +98,7 @@ def _interpolate_nans(
                         data[valid],
                         kind="linear",
                         bounds_error=False,
-                        fill_value="extrapolate",
+                        fill_value=cast(Any, "extrapolate"),
                     )
                     data[group] = interp_func(group)
     else:
@@ -101,7 +109,7 @@ def _interpolate_nans(
                 data[valid],
                 kind="linear",
                 bounds_error=False,
-                fill_value="extrapolate",
+                fill_value=cast(Any, "extrapolate"),
             )
             data[nans] = interp_func(np.where(nans)[0])
 
@@ -113,13 +121,19 @@ def _fill_nans(data: NDArray[np.floating]) -> NDArray[np.floating]:
 
     Parameters
     ----------
-    data : numpy.ndarray
+    data : (n_samples,) numpy.ndarray
         Input data with potential NaN values.
 
     Returns
     -------
-    numpy.ndarray
-        Data with NaNs filled.
+    (n_samples,) numpy.ndarray
+        Copy of ``data`` with each NaN replaced by the most recent preceding
+        valid sample when available.
+
+    Notes
+    -----
+    Leading NaNs are preserved because no previous valid sample exists to carry
+    forward.
     """
     data = data.copy()
     nans = np.isnan(data)

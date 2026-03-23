@@ -17,6 +17,11 @@ def _normalize_min_max(data: NDArray[np.floating]) -> NDArray[np.float64]:
     -------
     numpy.ndarray
         Normalized data in ``[0, 1]`` range.
+
+    Notes
+    -----
+    If all values are NaN, the function returns the input cast to
+    ``float64``. If the finite dynamic range is zero, it returns zeros.
     """
     if np.all(np.isnan(data)):
         return data.astype(np.float64)
@@ -51,8 +56,9 @@ def compute_whisking(
         the whisking sign is flipped if negatively correlated with wheel at slow
         timescales.
     sampling_rate : float, optional
-        Sampling rate in Hertz. Used for filtering during sign verification. Required if
-        ``wheel_velocity`` is provided.
+        Sampling rate in Hertz. Used for filtering during sign verification. If
+        not provided, sign verification is skipped even when ``wheel_velocity``
+        is supplied.
     verify_sign : bool, default: True
         Whether to verify and correct whisking sign against wheel velocity.
 
@@ -93,7 +99,7 @@ def compute_whisking(
 
     # If provided, we can verify that whisking and wheel are positively correlated
     # at slow timescales. If negatively correlated, we flip the sign of whisking.
-    if verify_sign and wheel_velocity is not None:
+    if verify_sign and wheel_velocity is not None and sampling_rate is not None:
         sos = signal.butter(3, 0.01, btype="lowpass", fs=sampling_rate, output="sos")
 
         valid_mask = ~(np.isnan(wheel_velocity) | np.isnan(whisking))

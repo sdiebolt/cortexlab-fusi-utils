@@ -3,6 +3,7 @@
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 import h5py
 import numpy as np
@@ -29,7 +30,19 @@ class _DoricRecording:
     digital_signals: dict[str, npt.NDArray[np.floating]] = field(default_factory=dict)
 
     def slice(self, mask: npt.NDArray[np.bool_]) -> "_DoricRecording":
-        """Return a new recording with all arrays filtered by ``mask``."""
+        """Return a masked view of the recording.
+
+        Parameters
+        ----------
+        mask : (n_samples,) numpy.ndarray of bool
+            Boolean mask applied to the shared time vector and every stored
+            signal array.
+
+        Returns
+        -------
+        _DoricRecording
+            New recording containing only the samples where ``mask`` is True.
+        """
         return _DoricRecording(
             file_path=self.file_path,
             time=self.time[mask],
@@ -39,7 +52,24 @@ class _DoricRecording:
         )
 
     def get_led(self, name: str) -> npt.NDArray[np.floating]:
-        """Return LED array by name, checking AnalogOut then DigitalIO."""
+        """Return an LED control trace by name.
+
+        Parameters
+        ----------
+        name : str
+            LED channel name.
+
+        Returns
+        -------
+        numpy.ndarray
+            LED control signal.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is not present in either ``led_outputs`` or
+            ``digital_signals``.
+        """
         if name in self.led_outputs:
             return self.led_outputs[name]
         if name in self.digital_signals:
@@ -54,7 +84,27 @@ class _DoricRecording:
 
 
 def _load_doric_raw(file_path: Path) -> _DoricRecording:
-    """Load all groups from a .doric HDF5 file into a _DoricRecording."""
+    """Load raw Doric signals from disk.
+
+    Parameters
+    ----------
+    file_path : pathlib.Path
+        Path to the ``.doric`` HDF5 recording.
+
+    Returns
+    -------
+    _DoricRecording
+        Recording containing the shared time vector together with analog,
+        analog-output, and digital channels extracted from the first available
+        Doric signal series.
+
+    Raises
+    ------
+    KeyError
+        If the expected Doric HDF5 group structure is missing.
+    ValueError
+        If no analog input time vector is found.
+    """
     analog_signals: dict[str, npt.NDArray[np.floating]] = {}
     led_outputs: dict[str, npt.NDArray[np.floating]] = {}
     digital_signals: dict[str, npt.NDArray[np.floating]] = {}
@@ -62,7 +112,9 @@ def _load_doric_raw(file_path: Path) -> _DoricRecording:
 
     with h5py.File(file_path, "r") as f:
         try:
-            data_acq_group = f["DataAcquisition"]["FPConsole"]["Signals"]
+            data_acquisition = cast(Any, f)["DataAcquisition"]
+            fp_console = cast(Any, data_acquisition)["FPConsole"]
+            data_acq_group = fp_console["Signals"]
             if not isinstance(data_acq_group, h5py.Group):
                 raise KeyError("DataAcquisition/FPConsole/Signals is not a Group.")
 
@@ -278,10 +330,37 @@ def _align_recording_to_timeline(
     flipper_signal_name: str,
     flipper_channel_name: str,
 ) -> _DoricRecording:
-    """Return a new _DoricRecording with Timeline-aligned timestamps.
+    """Align a Doric recording to Timeline timestamps.
 
-    All signals are trimmed to the valid overlap period between the Doric and
-    Timeline recordings.
+    Parameters
+    ----------
+    recording : _DoricRecording
+        Recording loaded from a Doric file.
+    timeline_path : str or pathlib.Path
+        Path to the corresponding ``Timeline.mat`` file.
+    flipper_signal_name : str
+        Name of the Doric digital channel carrying the shared flipper sync.
+    flipper_channel_name : str
+        Name of the Timeline input channel carrying the same sync signal.
+
+    Returns
+    -------
+    _DoricRecording
+        New recording whose timestamps are mapped into the Timeline reference
+        frame. All signals are trimmed to the valid overlap interval.
+
+    Raises
+    ------
+    ValueError
+        If the Doric flipper signal is missing.
+    KeyError
+        If the Timeline flipper channel cannot be found.
+
+    Warns
+    -----
+    UserWarning
+        If Doric and Timeline flipper pulse counts differ and heuristic
+        alignment is required.
     """
     if flipper_signal_name not in recording.digital_signals:
         raise ValueError(
@@ -373,7 +452,20 @@ def _align_recording_to_timeline(
 def _detect_led_onsets_offsets(
     led_signal: npt.NDArray[np.floating],
 ) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]:
-    """Return rising-edge (onset) and falling-edge (offset) indices of an LED signal."""
+    """Return onset and offset indices for an LED control signal.
+
+    Parameters
+    ----------
+    led_signal : (n_samples,) numpy.ndarray
+        LED control trace.
+
+    Returns
+    -------
+    onsets : numpy.ndarray of int
+        Indices of rising edges.
+    offsets : numpy.ndarray of int
+        Indices of falling edges.
+    """
     led_binary = np.round(led_signal)
     diff_signal = np.insert(np.diff(led_binary), 0, 0)
     onsets = np.where(diff_signal == 1)[0]
@@ -483,7 +575,18 @@ def _demultiplex_signals(
 
 
 def _fill_nans(signal: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-    """Fill NaN values by linear interpolation."""
+    """Fill NaN values in a one-dimensional signal by linear interpolation.
+
+    Parameters
+    ----------
+    signal : (n_samples,) numpy.ndarray
+        Input signal that may contain NaN values.
+
+    Returns
+    -------
+    (n_samples,) numpy.ndarray
+        Copy of ``signal`` with NaNs replaced by linearly interpolated values.
+    """
     nans = np.isnan(signal)
     if not np.any(nans):
         return signal
@@ -503,7 +606,31 @@ def _double_exponential(
     tau_multiplier: float,
     lin: float,
 ) -> npt.NDArray[np.floating]:
-    """Double exponential model used for photobleaching correction."""
+    """Evaluate the double-exponential photobleaching model.
+
+    Parameters
+    ----------
+    t : numpy.ndarray
+        Time vector.
+    const : float
+        Constant baseline offset.
+    amp_fast : float
+        Amplitude of the fast exponential component.
+    amp_slow : float
+        Amplitude of the slow exponential component.
+    tau_slow : float
+        Time constant of the slow exponential component.
+    tau_multiplier : float
+        Multiplicative factor used to derive the fast time constant from
+        ``tau_slow``.
+    lin : float
+        Linear trend coefficient.
+
+    Returns
+    -------
+    numpy.ndarray
+        Modeled baseline evaluated at ``t``.
+    """
     tau_fast = tau_slow * tau_multiplier
     return (
         const
@@ -741,11 +868,12 @@ def load_doric(
         target_times - bin_width / 2,
         target_times[-1] + bin_width / 2,
     )
+    bin_edges_list = cast(Any, bin_edges.tolist())
     signal_465_binned = binned_statistic(
-        time_demux, signal_465, statistic="mean", bins=bin_edges
+        time_demux, signal_465, statistic="mean", bins=cast(Any, bin_edges_list)
     ).statistic
     signal_405_binned = binned_statistic(
-        time_demux, signal_405, statistic="mean", bins=bin_edges
+        time_demux, signal_405, statistic="mean", bins=cast(Any, bin_edges_list)
     ).statistic
 
     return pd.DataFrame(

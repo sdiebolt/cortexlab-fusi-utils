@@ -5,8 +5,10 @@ import pandas as pd
 import pytest
 from scipy.io import savemat
 from scipy.stats import binned_statistic
+from typing import Any, cast
 
 from cortexlab_fusi_utils.io.behavior import (
+    _fir_resample_values_to_target_times,
     load_eye_position,
     load_motion_svd,
     load_pupil_size,
@@ -47,7 +49,7 @@ def _expected_binned(source_times, values, target_times):
         target_times[-1] + bin_width / 2,
     )
     return binned_statistic(
-        source_times, values, statistic="mean", bins=bin_edges
+        source_times, values, statistic="mean", bins=bin_edges.tolist()
     ).statistic
 
 
@@ -121,9 +123,7 @@ def create_camera_files(tmp_path):
     video_path = session_path / f"test_session_{camera_name}.mj2"
 
     container = av.open(str(video_path), mode="w", format="mov")
-    video_stream: av.video.stream.VideoStream = container.add_stream(
-        "jpeg2000", rate=10
-    )  # type: ignore[assignment]
+    video_stream = cast(Any, container.add_stream("jpeg2000", rate=10))
     video_stream.width = 100
     video_stream.height = 100
     video_stream.pix_fmt = "gray"
@@ -240,6 +240,30 @@ def test_load_wheel_velocity_raw_data(create_test_files):
     )
 
 
+def test_load_wheel_velocity_fir_resampling(create_test_files):
+    """FIR resampling preserves constant wheel velocity."""
+    timeline_path, rotary_path = create_test_files
+
+    target_times = np.arange(0.5, 10, 1.0)
+
+    df = load_wheel_velocity(
+        rotary_encoder_path=rotary_path,
+        timeline_path=timeline_path,
+        target_times=target_times,
+        diameter_cm=_WHEEL_DIAMETER_CM,
+        ticks_per_cycle=_WHEEL_TICKS_PER_CYCLE,
+        smooth_width_sec=None,
+        resample_method="fir",
+    )
+
+    np.testing.assert_array_equal(df.index.to_numpy(), target_times)
+    np.testing.assert_allclose(
+        df["wheel_velocity"].to_numpy(),
+        _WHEEL_VELOCITY,
+        rtol=1e-6,
+    )
+
+
 def test_load_wheel_velocity_missing_rotary_file(create_test_files):
     """Missing rotary encoder file raises ValueError."""
     timeline_path, _ = create_test_files
@@ -311,6 +335,39 @@ def test_load_wheel_velocity_artifact_removal(tmp_path):
     np.testing.assert_array_equal(df.index.to_numpy(), target_times)
     assert not np.any(np.isnan(df["wheel_velocity"]))
     assert not np.any(np.isinf(df["wheel_velocity"]))
+
+
+def test_fir_resample_values_to_target_times_matches_low_frequency_signal():
+    """FIR resampling preserves a smooth low-frequency sine wave."""
+    source_times = np.arange(0, 10, 0.01, dtype=np.float64)
+    signal = np.sin(2 * np.pi * 0.5 * source_times)
+    target_times = np.arange(0.2, 9.8, 0.2, dtype=np.float64)
+
+    resampled = _fir_resample_values_to_target_times(
+        source_times,
+        signal,
+        target_times,
+        label="test signal",
+    )
+
+    expected = np.sin(2 * np.pi * 0.5 * target_times)
+    np.testing.assert_allclose(resampled, expected, atol=5e-2)
+
+
+def test_fir_resample_values_to_target_times_warns_on_irregular_timestamps():
+    """FIR resampling warns when timestamps are too irregular."""
+    source_times = np.arange(0, 10, 0.1, dtype=np.float64)
+    source_times[30:] += 0.02
+    signal = np.sin(2 * np.pi * 0.5 * source_times)
+    target_times = np.arange(0.5, 9.5, 0.5, dtype=np.float64)
+
+    with pytest.warns(UserWarning, match="max relative jitter"):
+        _fir_resample_values_to_target_times(
+            source_times,
+            signal,
+            target_times,
+            label="test signal",
+        )
 
 
 # ============================================================================
@@ -404,9 +461,7 @@ def test_load_pupil_size_missing_key(create_camera_files, tmp_path):
 
     bad_video = session_path / f"bad_{camera_name}.mj2"
     bad_container = av.open(str(bad_video), mode="w", format="mov")
-    bad_stream: av.video.stream.VideoStream = bad_container.add_stream(
-        "jpeg2000", rate=10
-    )  # type: ignore[assignment]
+    bad_stream = cast(Any, bad_container.add_stream("jpeg2000", rate=10))
     bad_stream.width = 100
     bad_stream.height = 100
     bad_stream.pix_fmt = "gray"
@@ -486,9 +541,7 @@ def test_load_eye_position_missing_key(create_camera_files, tmp_path):
 
     bad_video = session_path / f"bad_{camera_name}.mj2"
     bad_container = av.open(str(bad_video), mode="w", format="mov")
-    bad_stream: av.video.stream.VideoStream = bad_container.add_stream(
-        "jpeg2000", rate=10
-    )  # type: ignore[assignment]
+    bad_stream = cast(Any, bad_container.add_stream("jpeg2000", rate=10))
     bad_stream.width = 100
     bad_stream.height = 100
     bad_stream.pix_fmt = "gray"
