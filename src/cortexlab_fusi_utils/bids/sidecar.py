@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from .io import IQ_BLOCKS_PER_DOPPLER_FRAME, SequenceMetadata, find_timeline_mat
+from .io import SequenceMetadata, find_timeline_mat
 
 
 @dataclass
@@ -119,7 +119,7 @@ def build_functional_sidecar(
     timeline_path = find_timeline_mat(animal, date, session)
     block_times = load_iq_block_times(timeline_path)
 
-    doppler_times = block_times[::IQ_BLOCKS_PER_DOPPLER_FRAME]
+    doppler_times = block_times[:: meta.iq_blocks_per_doppler_frame]
 
     sidecar = build_sequence_sidecar(meta, hardware)
     sidecar.update(

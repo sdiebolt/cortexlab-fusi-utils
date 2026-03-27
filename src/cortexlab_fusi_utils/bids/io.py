@@ -113,6 +113,10 @@ class DataPathResolver:
         Format string for _fus.mat filenames. Variables: {date}, {session}, {animal}.
     timeline_filename_pattern : str
         Format string for Timeline.mat filenames. Variables: {date}, {session}, {animal}.
+    iq_blocks_per_doppler_frame : int
+        Number of IQ blocks per Doppler frame (from preprocessing).
+    doppler_frames_per_clutter_window : int
+        Number of Doppler frames per clutter filter window.
     """
 
     def __init__(
@@ -122,6 +126,8 @@ class DataPathResolver:
         fusi_filename_pattern: str = "fUSi_preprocessed_{date}_{session}_50.npz",
         fus_filename_pattern: str = "{date}_{session}_{animal}_fus.mat",
         timeline_filename_pattern: str = "{date}_{session}_{animal}_Timeline.mat",
+        iq_blocks_per_doppler_frame: int = IQ_BLOCKS_PER_DOPPLER_FRAME,
+        doppler_frames_per_clutter_window: int = DOPPLER_FRAMES_PER_CLUTTER_WINDOW,
     ):
         if animal_data_path_func is None:
             animal_data_path_func = _default_animal_data_path
@@ -130,6 +136,8 @@ class DataPathResolver:
         self._fusi_pattern = fusi_filename_pattern
         self._fus_pattern = fus_filename_pattern
         self._timeline_pattern = timeline_filename_pattern
+        self.iq_blocks_per_doppler_frame = iq_blocks_per_doppler_frame
+        self.doppler_frames_per_clutter_window = doppler_frames_per_clutter_window
 
     def animal_root(self, animal: str) -> Path:
         return self._animal_data_path(animal)
@@ -246,6 +254,8 @@ class SequenceMetadata:
         n_iq_frames_per_hardware_block: int,
         svd_hp_threshold: float,
         low_rank_kernel: float,
+        iq_blocks_per_doppler_frame: int = IQ_BLOCKS_PER_DOPPLER_FRAME,
+        doppler_frames_per_clutter_window: int = DOPPLER_FRAMES_PER_CLUTTER_WINDOW,
     ) -> None:
         self.autc_meta = autc_meta
         self.spatial = spatial
@@ -254,10 +264,12 @@ class SequenceMetadata:
         self.n_iq_frames_per_hardware_block = n_iq_frames_per_hardware_block
         self.svd_hp_threshold = svd_hp_threshold
         self.low_rank_kernel = low_rank_kernel
+        self.iq_blocks_per_doppler_frame = iq_blocks_per_doppler_frame
+        self.doppler_frames_per_clutter_window = doppler_frames_per_clutter_window
         fs = autc_meta["compound_sampling_frequency"]
-        n_iq_per_doppler = n_iq_frames_per_hardware_block * IQ_BLOCKS_PER_DOPPLER_FRAME
+        n_iq_per_doppler = n_iq_frames_per_hardware_block * iq_blocks_per_doppler_frame
         self.power_doppler_integration_duration: float = n_iq_per_doppler / fs
-        n_iq_clutter = n_iq_per_doppler * DOPPLER_FRAMES_PER_CLUTTER_WINDOW
+        n_iq_clutter = n_iq_per_doppler * doppler_frames_per_clutter_window
         self.clutter_filter_window_duration: float = n_iq_clutter / fs
 
 
@@ -302,6 +314,7 @@ def load_sequence_metadata(animal: str, date: str, session: int) -> SequenceMeta
 
     Computes TR from block times and voxel dimensions from AUTCMetadata.
     """
+    resolver = _get_resolver()
     fus_mat_path = find_fus_mat(animal, date, session)
     autc_meta = load_autc_metadata(fus_mat_path)
     spatial = compute_spatial_info(autc_meta)
@@ -322,6 +335,8 @@ def load_sequence_metadata(animal: str, date: str, session: int) -> SequenceMeta
         n_iq_frames_per_hardware_block=n_iq_frames_per_block,
         svd_hp_threshold=svd_hp_threshold,
         low_rank_kernel=low_rank_kernel,
+        iq_blocks_per_doppler_frame=resolver.iq_blocks_per_doppler_frame,
+        doppler_frames_per_clutter_window=resolver.doppler_frames_per_clutter_window,
     )
 
 

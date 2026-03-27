@@ -3,7 +3,7 @@
 import gzip
 import json
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 import numpy as np
 
@@ -21,6 +21,9 @@ from .io import (
     find_rotary_encoder,
     find_timeline_mat,
 )
+
+if TYPE_CHECKING:
+    from rich.console import Console
 
 
 def save_physio_bids(
@@ -80,13 +83,16 @@ def convert_physio_session(
     console : Any, optional
         Rich console for logging. If None, logging is disabled.
     """
+    RichConsole: type | None = None
     try:
         from rich.console import Console
-    except ImportError:
-        Console = None
 
-    if console is None and Console is not None:
-        console = Console()
+        RichConsole = Console
+    except ImportError:
+        pass
+
+    if console is None and RichConsole is not None:
+        console = RichConsole()
 
     def log(level: str, msg: str) -> None:
         if console is None:
