@@ -16,6 +16,9 @@ __all__ = [
     "load_pupil_size",
     "load_eye_position",
     "load_motion_svd",
+    # Derived metrics.
+    "compute_eye_movement",
+    "compute_whisking",
     # Utilities.
     "check_path",
 ]
@@ -27,6 +30,8 @@ from .behavior import (
     load_pupil_size,
     load_wheel_velocity,
 )
+from ..behavior.whisking import compute_whisking
+from ..behavior.eye import compute_eye_movement
 from .doric import load_doric
 from .timeline import (
     TimelineDataDict,
