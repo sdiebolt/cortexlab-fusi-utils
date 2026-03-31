@@ -3,7 +3,7 @@
 import gzip
 import json
 from pathlib import Path
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional
 
 import numpy as np
 
@@ -22,9 +22,6 @@ from .io import (
     find_timeline_mat,
 )
 
-if TYPE_CHECKING:
-    from rich.console import Console
-
 
 def save_physio_bids(
     data: np.ndarray,
@@ -33,7 +30,21 @@ def save_physio_bids(
     output_path: Path,
     column_metadata: Optional[dict[str, dict]] = None,
 ) -> None:
-    """Save physiological data to BIDS format (TSV.gz + JSON sidecar)."""
+    """Save physiological data to BIDS format (TSV.gz + JSON sidecar).
+
+    Parameters
+    ----------
+    data : numpy.ndarray
+        One- or two-dimensional array containing the physiological signals.
+    timestamps : numpy.ndarray
+        Sample timestamps in seconds.
+    columns : list of str
+        Column names for the physiological signals stored in `data`.
+    output_path : pathlib.Path
+        Output stem used to derive the `.tsv.gz` and `.json` files.
+    column_metadata : dict of str to dict, optional
+        Per-column metadata to merge into the JSON sidecar.
+    """
     if data.ndim == 1:
         data = data[:, np.newaxis]
 
@@ -95,6 +106,15 @@ def convert_physio_session(
         console = RichConsole()
 
     def log(level: str, msg: str) -> None:
+        """Log a coloured status message when a console is available.
+
+        Parameters
+        ----------
+        level : str
+            Status level used to choose the log colour.
+        msg : str
+            Message text to emit.
+        """
         if console is None:
             return
         colors = {"error": "red", "skip": "dim", "green": "green", "warn": "yellow"}
