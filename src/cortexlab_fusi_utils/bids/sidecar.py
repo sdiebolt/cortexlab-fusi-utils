@@ -143,18 +143,16 @@ def build_scans_tsv(
     Parameters
     ----------
     functional_df : pandas.DataFrame
-        Functional scan records containing `animal`, `bids_path`, `acq_time`, and
-        `session` columns.
+        Table describing functional BIDS outputs.
     angio_df : pandas.DataFrame
-        Angiography scan records containing `animal`, `bids_path`, and `acq_time`
-        columns.
+        Table describing angiography BIDS outputs.
     animal : str
-        Animal identifier.
+        Animal identifier used to filter both tables.
 
     Returns
     -------
     pandas.DataFrame
-        Subject-level scans table ready to write as `*_scans.tsv`.
+        Rows for the subject's `*_scans.tsv` file.
     """
     rows = []
 
@@ -192,16 +190,16 @@ def find_bids_paths(
     animal : str
         Animal identifier.
     bids_root : pathlib.Path
-        Root directory of the BIDS dataset.
+        Root of the BIDS dataset.
     date : str, optional
-        Recording date prefix used to filter `acq_time` values.
+        Restrict matches to acquisitions whose `acq_time` starts with this date.
     experiment_id : int, optional
-        Session identifier used to filter rows in the subject scans table.
+        Restrict matches to a single experiment identifier.
 
     Returns
     -------
-    list of pathlib.Path
-        Absolute paths listed in the subject's `*_scans.tsv` file after filtering.
+    list[pathlib.Path]
+        Absolute paths listed in the subject scans table after filtering.
     """
     scans_tsv = bids_root / f"sub-{animal}" / f"sub-{animal}_scans.tsv"
     if not scans_tsv.is_file():
