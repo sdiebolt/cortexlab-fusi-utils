@@ -1,4 +1,4 @@
-[![version](https://img.shields.io/badge/version-0.4.0-orange.svg)](https://github.com/sdiebolt/cortexlab-fusi-utils/)
+[![version](https://img.shields.io/badge/version-0.5.0-orange.svg)](https://github.com/sdiebolt/cortexlab-fusi-utils/)
 [![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
 [![codecov](https://codecov.io/github/sdiebolt/cortexlab-fusi-utils/graph/badge.svg?token=2AXRVOH4OU)](https://codecov.io/github/sdiebolt/cortexlab-fusi-utils)
 
