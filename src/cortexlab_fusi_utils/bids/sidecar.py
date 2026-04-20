@@ -138,7 +138,22 @@ def build_scans_tsv(
     angio_df: pd.DataFrame,
     animal: str,
 ) -> pd.DataFrame:
-    """Build a `*_scans.tsv` DataFrame for a single subject."""
+    """Build a `*_scans.tsv` DataFrame for a single subject.
+
+    Parameters
+    ----------
+    functional_df : pandas.DataFrame
+        Table describing functional BIDS outputs.
+    angio_df : pandas.DataFrame
+        Table describing angiography BIDS outputs.
+    animal : str
+        Animal identifier used to filter both tables.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows for the subject's `*_scans.tsv` file.
+    """
     rows = []
 
     func_rows = functional_df[functional_df["animal"] == animal]
@@ -168,7 +183,24 @@ def find_bids_paths(
     date: Optional[str] = None,
     experiment_id: Optional[int] = None,
 ) -> list[Path]:
-    """Return absolute BIDS paths for a subject, optionally filtered."""
+    """Return absolute BIDS paths for a subject, optionally filtered.
+
+    Parameters
+    ----------
+    animal : str
+        Animal identifier.
+    bids_root : pathlib.Path
+        Root of the BIDS dataset.
+    date : str, optional
+        Restrict matches to acquisitions whose `acq_time` starts with this date.
+    experiment_id : int, optional
+        Restrict matches to a single experiment identifier.
+
+    Returns
+    -------
+    list[pathlib.Path]
+        Absolute paths listed in the subject scans table after filtering.
+    """
     scans_tsv = bids_root / f"sub-{animal}" / f"sub-{animal}_scans.tsv"
     if not scans_tsv.is_file():
         raise FileNotFoundError(f"Scans TSV not found: {scans_tsv}")
