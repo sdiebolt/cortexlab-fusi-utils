@@ -12,7 +12,7 @@ __all__ = [
     "SequenceMetadata",
     "find_fus_mat",
     "find_timeline_mat",
-    "find_mot_svd",
+    "find_mot_svd_files",
     "find_rotary_encoder",
     "load_sequence_metadata",
     "load_angio_as_nifti",
@@ -23,24 +23,20 @@ __all__ = [
     "find_bids_paths",
     "save_physio_bids",
     "convert_physio_session",
-    "IQ_BLOCKS_PER_DOPPLER_FRAME",
-    "DOPPLER_FRAMES_PER_CLUTTER_WINDOW",
-    "DEFAULT_EYE_CAM_NAME",
+    "DEFAULT_CAMERA_NAMES",
 ]
 
 from . import io
 from . import physio
 from . import sidecar
 from .io import (
-    DEFAULT_EYE_CAM_NAME,
-    DOPPLER_FRAMES_PER_CLUTTER_WINDOW,
-    IQ_BLOCKS_PER_DOPPLER_FRAME,
+    DEFAULT_CAMERA_NAMES,
     DataPathResolver,
     VoxelDimensions,
     SpatialInfo,
     SequenceMetadata,
     find_fus_mat,
-    find_mot_svd,
+    find_mot_svd_files,
     find_rotary_encoder,
     find_timeline_mat,
     get_data_path_resolver,
