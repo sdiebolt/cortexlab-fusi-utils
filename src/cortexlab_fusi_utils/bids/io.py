@@ -106,7 +106,7 @@ class DataPathResolver:
         Number of IQ blocks per Doppler frame (from preprocessing).
     doppler_frames_per_clutter_window : int
         Number of Doppler frames per clutter filter window.
-    camera_names : tuple[str, ...], default: ("eyeCamRight", "eyeCamLeft",
+    camera_names : tuple[str, ...], default: ("eyeCamRight", "eyeCamLeft", \
             "frontCam", "bellyCam")
         Ordered camera names used to search for motion SVD files.
     fusi_filename_pattern : str
