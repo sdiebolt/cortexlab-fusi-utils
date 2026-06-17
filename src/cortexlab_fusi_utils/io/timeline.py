@@ -91,6 +91,113 @@ class TimelineDataDict(TypedDict):
     daq_data: npt.NDArray[np.floating]
 
 
+def _get_channel_signal(
+    input_channels: list[dict] | dict,
+    daq_data: npt.NDArray[np.floating],
+    channel_name: str,
+) -> npt.NDArray[np.floating]:
+    """Extract one named Timeline DAQ channel as a 1D float array.
+
+    Parameters
+    ----------
+    input_channels : list of dict or dict
+        Timeline channel metadata, typically from `Timeline.hw.inputs`.
+    daq_data : numpy.ndarray
+        Raw DAQ samples from `Timeline.rawDAQData`.
+    channel_name : str
+        Name of the requested Timeline channel.
+
+    Returns
+    -------
+    numpy.ndarray
+        1D signal for the requested channel.
+
+    Raises
+    ------
+    ValueError
+        If no channel with name `channel_name` is present in the Timeline input
+        metadata.
+    """
+    if isinstance(input_channels, dict):
+        input_channels = [input_channels]
+
+    for input_channel in input_channels:
+        if input_channel["name"] == channel_name:
+            column_index = int(input_channel["arrayColumn"]) - 1
+            if daq_data.ndim == 1:
+                return np.asarray(daq_data, dtype=float)
+            return np.asarray(daq_data[:, column_index], dtype=float)
+
+    raise ValueError(
+        f"Could not find '{channel_name}' channel in Timeline data inputs."
+    )
+
+
+def load_photodiode_transitions(
+    timeline_path: str | Path,
+    photo_diode_channel_name: str = "photoDiode",
+    threshold: float = 0.0,
+):
+    """Load photodiode onset and offset transition times from Timeline.
+
+    Parameters
+    ----------
+    timeline_path : str or pathlib.Path
+        Path to the `Timeline.mat` file containing Timeline's data.
+    photo_diode_channel_name : str, default: `"photoDiode"`
+        Name of the channel in Timeline's `hw.inputs` list that carries the
+        photodiode signal.
+    threshold : float, default: 0.0
+        Threshold applied after centering the photodiode trace by its median.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per photodiode transition with columns:
+
+        - `time`: transition time in seconds in the Timeline reference frame.
+        - `event_type`: either `"onset"` or `"offset"`.
+    """
+    import pandas as pd
+
+    timeline_data = load_timeline_data(timeline_path)
+    timestamps = np.asarray(timeline_data["timestamps"], dtype=float)
+    signal = _get_channel_signal(
+        timeline_data["input_channels"],
+        timeline_data["daq_data"],
+        photo_diode_channel_name,
+    )
+    signal_binary = ((signal - np.median(signal)) > threshold).astype(float)
+    transitions = np.diff(signal_binary)
+
+    onset_indices = np.where(transitions > 0)[0] + 1
+    offset_indices = np.where(transitions < 0)[0] + 1
+
+    if (
+        len(offset_indices) > 0
+        and len(onset_indices) > 0
+        and offset_indices[0] < onset_indices[0]
+    ):
+        offset_indices = offset_indices[1:]
+
+    n_pairs = min(len(onset_indices), len(offset_indices))
+    onset_indices = onset_indices[:n_pairs]
+    offset_indices = offset_indices[:n_pairs]
+
+    valid_pairs = offset_indices > onset_indices
+    onset_indices = onset_indices[valid_pairs]
+    offset_indices = offset_indices[valid_pairs]
+
+    rows = [
+        {"time": float(t), "event_type": "onset"} for t in timestamps[onset_indices]
+    ] + [{"time": float(t), "event_type": "offset"} for t in timestamps[offset_indices]]
+
+    if not rows:
+        return pd.DataFrame(columns=["time", "event_type"])
+
+    return pd.DataFrame(rows).sort_values("time").reset_index(drop=True)
+
+
 def load_timeline_data(timeline_path: str | Path) -> TimelineDataDict:
     """Load raw DAQ timestamps from Timeline.
 
@@ -100,16 +207,16 @@ def load_timeline_data(timeline_path: str | Path) -> TimelineDataDict:
     Parameters
     ----------
     timeline_path : str or pathlib.Path
-        Path to the ``Timeline.mat`` file containing Timeline's data.
+        Path to the `Timeline.mat` file containing Timeline's data.
 
     Returns
     -------
     dict
         Dictionary containing:
 
-        - ``timestamps``: numpy.ndarray of raw DAQ timestamps in seconds.
-        - ``input_channels``: list of dicts with information about each input channel.
-        - ``daq_data``: numpy.ndarray of raw DAQ data samples.
+        - `timestamps`: numpy.ndarray of raw DAQ timestamps in seconds.
+        - `input_channels`: list of dicts with information about each input channel.
+        - `daq_data`: numpy.ndarray of raw DAQ data samples.
 
     Examples
     --------
@@ -141,9 +248,9 @@ def load_iq_block_times(
     Parameters
     ----------
     timeline_path : str or pathlib.Path
-        Path to the ``Timeline.mat`` file containing Timeline's data.
-    neural_frames_channel_name : str, default: ``"neuralFrames"``
-        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        Path to the `Timeline.mat` file containing Timeline's data.
+    neural_frames_channel_name : str, default: `"neuralFrames"`
+        Name of the channel in Timeline's `hw.inputs` list that carries the
         neural frames TTL signal.
 
     Returns
@@ -170,26 +277,9 @@ def load_iq_block_times(
     input_channels = timeline_data["input_channels"]
     daq_data = timeline_data["daq_data"]
 
-    # Handle both single dict and list of dicts (scipy.io.loadmat behavior).
-    if isinstance(input_channels, dict):
-        input_channels = [input_channels]
-
-    neural_frames_column = None
-    for input_channel in input_channels:
-        if input_channel["name"] == neural_frames_channel_name:
-            neural_frames_column = input_channel["arrayColumn"] - 1
-            break
-    if neural_frames_column is None:
-        raise ValueError(
-            f"Could not find '{neural_frames_channel_name}' channel in Timeline data "
-            "inputs."
-        )
-
-    # Handle both 1D and 2D arrays (scipy.io.loadmat squeezes single-column data).
-    if daq_data.ndim == 1:
-        ttl_signal = daq_data
-    else:
-        ttl_signal = daq_data[:, neural_frames_column]
+    ttl_signal = _get_channel_signal(
+        input_channels, daq_data, neural_frames_channel_name
+    )
 
     ttl_signal = _remove_single_datapoint_onsets(ttl_signal)
 
@@ -215,16 +305,16 @@ def load_camera_frame_times(
     Parameters
     ----------
     frame_times_path : str or pathlib.Path
-        Path to the ``*_frameTimes.mat`` file containing camera frame timestamps.
+        Path to the `*_frameTimes.mat` file containing camera frame timestamps.
     video_path : str or pathlib.Path
-        Path to the ``.mj2`` video file for blackout detection.
+        Path to the `.mj2` video file for blackout detection.
     timeline_path : str or pathlib.Path
-        Path to the ``Timeline.mat`` file containing Timeline's data.
+        Path to the `Timeline.mat` file containing Timeline's data.
     ratio_detection : float, default: 0.5
         Intensity ratio threshold for blackout detection. Frames with mean intensity
-        below ``ratio_detection * reference_intensity`` are considered part of the blackout.
-    cam_sync_channel_name : str, default: ``"camSync"``
-        Name of the channel in Timeline's ``hw.inputs`` list that carries the
+        below `ratio_detection * reference_intensity` are considered part of the blackout.
+    cam_sync_channel_name : str, default: `"camSync"`
+        Name of the channel in Timeline's `hw.inputs` list that carries the
         camera sync signal.
 
     Returns
@@ -247,8 +337,8 @@ def load_camera_frame_times(
     1. Load raw camera frame times from the MAT file (preserving capture timing jitter).
     2. Detect the blackout frame in the video by finding when intensity drops.
     3. Load the experiment start time from the camSync channel in Timeline's DAQ data.
-    4. Align camera times: ``aligned_time = camera_time - camera_time[blackout] +
-       timeline_start``.
+    4. Align camera times: `aligned_time = camera_time - camera_time[blackout] +
+       timeline_start`.
 
     Examples
     --------
@@ -278,24 +368,7 @@ def load_camera_frame_times(
     daq_data = timeline_data["daq_data"]
     input_channels = timeline_data["input_channels"]
 
-    if isinstance(input_channels, dict):
-        input_channels = [input_channels]
-
-    cam_sync_column = None
-    for input_channel in input_channels:
-        if input_channel["name"] == cam_sync_channel_name:
-            cam_sync_column = input_channel["arrayColumn"] - 1
-            break
-
-    if cam_sync_column is None:
-        raise ValueError(
-            f"Could not find '{cam_sync_channel_name}' channel in Timeline data inputs."
-        )
-
-    if daq_data.ndim == 1:
-        cam_sync = daq_data
-    else:
-        cam_sync = daq_data[:, cam_sync_column]
+    cam_sync = _get_channel_signal(input_channels, daq_data, cam_sync_channel_name)
 
     # The start of the experiment is found in the camSync channel as the first
     # significant negative transition (large dip) corresponding to the blackout period.

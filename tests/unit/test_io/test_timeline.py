@@ -1,11 +1,13 @@
 """Unit tests for cortexlab_fusi_utils.io.timeline module."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from cortexlab_fusi_utils.io.timeline import (
     load_camera_frame_times,
     load_iq_block_times,
+    load_photodiode_transitions,
     load_timeline_data,
 )
 
@@ -206,6 +208,42 @@ def test_load_timeline_data_missing_file(tmp_path):
         ValueError, match="timeline_path argument must be a valid file path"
     ):
         load_timeline_data(timeline_path)
+
+
+def test_load_photodiode_transitions(tmp_path):
+    """Photodiode onset and offset transitions are extracted from Timeline."""
+    from scipy.io import savemat
+
+    timeline_path = tmp_path / "Timeline.mat"
+    timestamps = np.arange(0, 10, 0.001, dtype=float)
+    photodiode = np.zeros_like(timestamps)
+    photodiode[1100:1500] = 2.0
+    photodiode[3100:3600] = 2.0
+
+    savemat(
+        timeline_path,
+        {
+            "Timeline": {
+                "rawDAQTimestamps": timestamps,
+                "rawDAQData": photodiode.reshape(-1, 1),
+                "hw": {"inputs": [{"name": "photoDiode", "arrayColumn": 1}]},
+            }
+        },
+    )
+
+    transitions = load_photodiode_transitions(timeline_path)
+
+    assert isinstance(transitions, pd.DataFrame)
+    assert np.allclose(
+        transitions.loc[transitions["event_type"] == "onset", "time"],
+        [1.1, 3.1],
+        atol=0.001,
+    )
+    assert np.allclose(
+        transitions.loc[transitions["event_type"] == "offset", "time"],
+        [1.5, 3.6],
+        atol=0.001,
+    )
 
 
 @pytest.fixture
