@@ -7,6 +7,6 @@ __all__ = [
 ]
 
 
-from . import bids
 from . import behavior
 from . import io
+from . import bids

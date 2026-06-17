@@ -8,8 +8,8 @@ from typing import Any, Optional
 import numpy as np
 from scipy import signal as scipy_signal
 
+from cortexlab_fusi_utils.behavior import compute_eye_movement
 from cortexlab_fusi_utils.io import (
-    compute_eye_movement,
     load_eye_position,
     load_motion_svd,
     load_pupil_size,

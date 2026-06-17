@@ -1,4 +1,4 @@
-[![version](https://img.shields.io/badge/version-0.5.0-orange.svg)](https://github.com/sdiebolt/cortexlab-fusi-utils/)
+[![version](https://img.shields.io/badge/version-0.6.0-orange.svg)](https://github.com/sdiebolt/cortexlab-fusi-utils/)
 [![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
 [![codecov](https://codecov.io/github/sdiebolt/cortexlab-fusi-utils/graph/badge.svg?token=2AXRVOH4OU)](https://codecov.io/github/sdiebolt/cortexlab-fusi-utils)
 
@@ -17,8 +17,17 @@ the [ConfUSIus](https://github.com/sdiebolt/confusius) package.
 - **Load fUSI acquisition times directly from Timeline.mat** — Extract IQ block timing
   without needing intermediate alignment files.
 - **Load Timeline timestamps** — Access the raw DAQ timestamps for custom synchronization.
+- **Load photodiode transitions** — Recover hardware display transitions from Timeline.
 - **Synchronize camera frame times** — Align camera data to Timeline using blackout
   detection.
+
+**Stimulus Metadata (MPEP):**
+
+- **Load raw MPEP UDP events** — Inspect experiment, block, and stimulus messages.
+- **Load `Protocol.mat` stimulus tables** — Access xfile parameters and presentation
+  metadata.
+- **Load stimulus events with optional photodiode refinement** — Build event tables
+  suitable for analysis and BIDS-style workflows.
 
 **Behavioral Data:**
 
@@ -37,34 +46,35 @@ the [ConfUSIus](https://github.com/sdiebolt/confusius) package.
 ```python
 from cortexlab_fusi_utils.io import (
     load_iq_block_times,
-    load_wheel_velocity,
     load_pupil_size,
-    load_eye_position,
-    load_motion_svd,
+    load_stimulus_events,
+    load_wheel_velocity,
 )
 
 # Load fUSI acquisition times from Timeline.mat.
 fusi_block_times = load_iq_block_times("path/to/Timeline.mat")
 
 # Load wheel velocity binned to fUSI frame times.
-times, wheel_velocity = load_wheel_velocity(
+wheel_df = load_wheel_velocity(
     rotary_encoder_path="path/to/rotaryEncoder.raw.npy",
     timeline_path="path/to/Timeline.mat",
     target_times=fusi_block_times,
 )
+wheel_df["wheel_velocity"]
 
 # Load camera-based behavioral data (from Facemap output).
-# Option 1: Binned to fUSI frame times.
-times, pupil_size = load_pupil_size(
+pupil_df = load_pupil_size(
     camera_file_path="path/to/session_eyeCamRight_motSVD.npz",
     timeline_path="path/to/Timeline.mat",
     target_times=fusi_block_times,
 )
+pupil_df["pupil_size"]
 
-# Option 2: Raw data at camera frame rate for custom analysis.
-raw_times, raw_pupil = load_pupil_size(
-    camera_file_path="path/to/session_eyeCamRight_motSVD.npz",
-    timeline_path="path/to/Timeline.mat",
-    target_times=None,  # Returns unbinned data.
+# Load MPEP stimulus events, optionally merging Protocol.mat metadata.
+stimulus_df = load_stimulus_events(
+    "path/to/Timeline.mat",
+    protocol_path="path/to/Protocol.mat",
+    timing_source="auto",
 )
+stimulus_df[["onset", "duration", "trial_type"]]
 ```
