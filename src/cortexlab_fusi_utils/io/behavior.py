@@ -324,7 +324,6 @@ def load_wheel_velocity(
     target_times: NDArray[np.floating] | None = None,
     diameter_cm: float = 20.0,
     ticks_per_cycle: int = 4096,
-    wheel_gain: float = 31.0,
     smooth_width_sec: float | None = 0.03,
     resample_method: Literal["bin", "fir"] = "bin",
 ) -> pd.DataFrame:
@@ -343,8 +342,6 @@ def load_wheel_velocity(
         Diameter of the wheel in centimeters.
     ticks_per_cycle : int, default: 4096
         Number of encoder ticks per full wheel rotation.
-    wheel_gain : float, default: 31.0
-        Wheel gain in cm per rotation (unused, kept for compatibility).
     smooth_width_sec : float, default: 0.03
         Width of the Gaussian smoothing kernel in seconds, or `None` for no smoothing.
     resample_method : {"bin", "fir"}, default: "bin"
@@ -419,8 +416,7 @@ def load_wheel_velocity(
 
     if target_times is None:
         return pd.DataFrame(
-            {"wheel_velocity": wheel_velocity},
-            index=pd.Index(wheel_times, name="time"),
+            {"wheel_velocity": wheel_velocity}, index=pd.Index(wheel_times, name="time")
         )
 
     resampled_velocity = _resample_values_to_target_times(
