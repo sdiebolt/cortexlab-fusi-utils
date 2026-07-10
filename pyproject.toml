@@ -1,6 +1,6 @@
 [project]
 name = "cortexlab-fusi-utils"
-version = "0.6.0"
+version = "0.7.0"
 description = "Utilities for fUSI data processing in the Cortexlab."
 readme = "README.md"
 authors = [
