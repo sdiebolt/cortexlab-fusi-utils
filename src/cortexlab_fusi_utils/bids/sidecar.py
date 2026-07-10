@@ -87,7 +87,7 @@ def build_functional_sidecar(
     meta: SequenceMetadata,
     animal: str,
     date: str,
-    session: int,
+    experiment_id: int,
     task: Optional[TaskConfig] = None,
     hardware: Optional[HardwareConfig] = None,
 ) -> dict[str, Any]:
@@ -101,8 +101,8 @@ def build_functional_sidecar(
         Animal identifier.
     date : str
         Recording date in `YYYY-MM-DD` format.
-    session : int
-        Session number.
+    experiment_id : int
+        Experiment identifier.
     task : TaskConfig, optional
         Task configuration. Uses defaults if not provided.
     hardware : HardwareConfig, optional
@@ -116,7 +116,7 @@ def build_functional_sidecar(
     from cortexlab_fusi_utils.io import load_iq_block_times
 
     tk = task or DEFAULT_TASK_CONFIG
-    timeline_path = find_timeline_mat(animal, date, session)
+    timeline_path = find_timeline_mat(animal, date, experiment_id)
     block_times = load_iq_block_times(timeline_path)
 
     doppler_times = block_times[:: meta.iq_blocks_per_doppler_frame]
@@ -163,7 +163,7 @@ def build_scans_tsv(
             {
                 "filename": rel,
                 "acq_time": row["acq_time"],
-                "experiment_id": int(row["session"]),
+                "experiment_id": int(row["experiment_id"]),
             }
         )
 

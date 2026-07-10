@@ -22,7 +22,7 @@ __all__ = [
     "build_scans_tsv",
     "find_bids_paths",
     "save_physio_bids",
-    "convert_physio_session",
+    "convert_physio_recording",
     "DEFAULT_CAMERA_NAMES",
 ]
 
@@ -45,7 +45,7 @@ from .io import (
     load_sequence_metadata,
     set_data_path_resolver,
 )
-from .physio import convert_physio_session, save_physio_bids
+from .physio import convert_physio_recording, save_physio_bids
 from .sidecar import (
     build_functional_sidecar,
     build_scans_tsv,

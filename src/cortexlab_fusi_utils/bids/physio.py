@@ -155,15 +155,15 @@ def save_physio_bids(
     output_path.with_suffix(".json").write_text(json.dumps(metadata, indent=2))
 
 
-def convert_physio_session(
+def convert_physio_recording(
     animal: str,
     date: str,
-    session: int,
+    experiment_id: int,
     bids_stem: str,
     bids_root: Path,
     console: Optional[Any] = None,
 ) -> None:
-    """Convert physiology data for one recording session to BIDS physio files.
+    """Convert physiology data for one recording to BIDS physio files.
 
     Parameters
     ----------
@@ -171,8 +171,8 @@ def convert_physio_session(
         Animal identifier.
     date : str
         Recording date in `YYYY-MM-DD` format.
-    session : int
-        Session number.
+    experiment_id : int
+        Experiment identifier.
     bids_stem : str
         BIDS filename stem shared with the functional scan.
     bids_root : pathlib.Path
@@ -206,24 +206,33 @@ def convert_physio_session(
         colors = {"error": "red", "skip": "dim", "green": "green", "warn": "yellow"}
         console.log(f"[{colors.get(level, '')}]{level}[/{colors.get(level, '')}] {msg}")
 
+    session_entity = next(
+        (part for part in bids_stem.split("_") if part.startswith("ses-")),
+        None,
+    )
+    if session_entity is None:
+        out_dir = bids_root / f"sub-{animal}" / "fusi"
+    else:
+        out_dir = bids_root / f"sub-{animal}" / session_entity / "fusi"
+    output_stem = bids_stem
+
     try:
-        timeline_path = find_timeline_mat(animal, date, session)
+        timeline_path = find_timeline_mat(animal, date, experiment_id)
     except FileNotFoundError as e:
-        log("error", f"physio {bids_stem}: {e}")
+        log("error", f"physio {output_stem}: {e}")
         return
 
-    out_dir = bids_root / f"sub-{animal}" / "fusi"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     wheel_timestamps: Optional[np.ndarray] = None
     wheel_velocity: Optional[np.ndarray] = None
-    wheel_out = out_dir / f"{bids_stem}_recording-wheel_physio"
+    wheel_out = out_dir / f"{output_stem}_recording-wheel_physio"
     wheel_already_exists = (
         wheel_out.with_suffix(".tsv.gz").exists()
         and wheel_out.with_suffix(".json").exists()
     )
     try:
-        encoder_path = find_rotary_encoder(animal, date, session)
+        encoder_path = find_rotary_encoder(animal, date, experiment_id)
         wheel_df = load_wheel_velocity(
             rotary_encoder_path=encoder_path,
             timeline_path=timeline_path,
@@ -247,12 +256,12 @@ def convert_physio_session(
             )
             log("green", f"physio {wheel_out.name}.{{tsv.gz,json}}")
     except FileNotFoundError:
-        log("skip", f"{bids_stem} wheel: rotary encoder not found")
+        log("skip", f"{output_stem} wheel: rotary encoder not found")
 
     try:
-        mot_svd_paths = find_mot_svd_files(animal, date, session)
+        mot_svd_paths = find_mot_svd_files(animal, date, experiment_id)
     except FileNotFoundError:
-        log("skip", f"{bids_stem} eye/whisking: motSVD not found")
+        log("skip", f"{output_stem} eye/whisking: motSVD not found")
         return
 
     camera_keys = {
@@ -260,7 +269,7 @@ def convert_physio_session(
         for camera_name, camera_path in mot_svd_paths.items()
     }
 
-    eye_out = out_dir / f"{bids_stem}_recording-eye_physio"
+    eye_out = out_dir / f"{output_stem}_recording-eye_physio"
     if (
         eye_out.with_suffix(".tsv.gz").exists()
         and eye_out.with_suffix(".json").exists()
@@ -302,7 +311,7 @@ def convert_physio_session(
                     "SourceCamera": eye_position_camera,
                 }
             except ValueError as e:
-                log("warn", f"{bids_stem} eye position ({eye_position_camera}): {e}")
+                log("warn", f"{output_stem} eye position ({eye_position_camera}): {e}")
 
         pupil_camera_candidates = [
             camera_name
@@ -326,7 +335,7 @@ def convert_physio_session(
                     normalize_by_median=True,
                 )
             except ValueError as e:
-                log("warn", f"{bids_stem} pupil ({camera_name}): {e}")
+                log("warn", f"{output_stem} pupil ({camera_name}): {e}")
                 continue
 
             pupil_timestamps = pupil_df.index.to_numpy(dtype=float)
@@ -351,7 +360,7 @@ def convert_physio_session(
             eye_data_columns.append(combined_pupil)
             eye_column_names.append("pupil_size")
             eye_column_metadata["pupil_size"] = {
-                "Description": "Pupil area normalised by the session median.",
+                "Description": "Pupil area normalised by the recording median.",
                 "Units": "a.u.",
                 "SourceCameras": pupil_used_cameras,
                 "CombinationMethod": "mean"
@@ -371,9 +380,9 @@ def convert_physio_session(
             )
             log("green", f"physio {eye_out.name}.{{tsv.gz,json}}")
         else:
-            log("skip", f"{bids_stem} eye: no usable pupil_pos or pupil_size traces")
+            log("skip", f"{output_stem} eye: no usable pupil_pos or pupil_size traces")
 
-    whisking_out = out_dir / f"{bids_stem}_recording-whisking_physio"
+    whisking_out = out_dir / f"{output_stem}_recording-whisking_physio"
     if (
         whisking_out.with_suffix(".tsv.gz").exists()
         and whisking_out.with_suffix(".json").exists()
@@ -392,7 +401,7 @@ def convert_physio_session(
             whisking_cameras = [WHISKING_FALLBACK_CAMERA]
 
         if not whisking_cameras:
-            log("skip", f"{bids_stem} whisking: no motion_tc in eye cams or frontCam")
+            log("skip", f"{output_stem} whisking: no motion_tc in eye cams or frontCam")
             return
 
         whisking_timestamps: np.ndarray | None = None
@@ -405,7 +414,7 @@ def convert_physio_session(
                     timeline_path=timeline_path,
                 )
             except ValueError as e:
-                log("warn", f"{bids_stem} whisking ({camera_name}): {e}")
+                log("warn", f"{output_stem} whisking ({camera_name}): {e}")
                 continue
 
             motion_timestamps = motion_df.index.to_numpy(dtype=float)
@@ -423,13 +432,13 @@ def convert_physio_session(
             whisking_used_cameras.append(camera_name)
 
         if whisking_timestamps is None or not whisking_components:
-            log("skip", f"{bids_stem} whisking: no usable motion_tc traces")
+            log("skip", f"{output_stem} whisking: no usable motion_tc traces")
             return
 
         try:
             whisking_sampling_rate = _sampling_rate_from_timestamps(whisking_timestamps)
         except ValueError:
-            log("skip", f"{bids_stem} whisking: insufficient timestamps")
+            log("skip", f"{output_stem} whisking: insufficient timestamps")
             return
 
         combined_whisking = whisking_components[0]

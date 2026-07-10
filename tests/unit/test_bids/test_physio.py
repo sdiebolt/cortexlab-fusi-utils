@@ -21,12 +21,12 @@ def _create_front_mot_svd(path: Path) -> None:
     np.savez(path, motion_tc=np.zeros((3, 2)))
 
 
-def test_convert_physio_session_combines_eye_cameras(monkeypatch, tmp_path):
+def test_convert_physio_recording_combines_eye_cameras(monkeypatch, tmp_path):
     """Eye cameras are combined for pupil and used for whisking."""
     animal = "ALD001"
     date = "2026-01-01"
-    session = 1
-    bids_stem = "sub-ALD001_task-awake_acq-ref01"
+    experiment_id = 1
+    bids_stem = "sub-ALD001_ses-0001_task-awake_acq-ref01"
 
     right_path = tmp_path / "right_motSVD.npz"
     left_path = tmp_path / "left_motSVD.npz"
@@ -86,10 +86,10 @@ def test_convert_physio_session_combines_eye_cameras(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bids_physio, "save_physio_bids", _capture_save)
 
-    bids_physio.convert_physio_session(
+    bids_physio.convert_physio_recording(
         animal=animal,
         date=date,
-        session=session,
+        experiment_id=experiment_id,
         bids_stem=bids_stem,
         bids_root=tmp_path,
     )
@@ -111,12 +111,12 @@ def test_convert_physio_session_combines_eye_cameras(monkeypatch, tmp_path):
     ]
 
 
-def test_convert_physio_session_falls_back_to_front_camera(monkeypatch, tmp_path):
+def test_convert_physio_recording_falls_back_to_front_camera(monkeypatch, tmp_path):
     """Whisking falls back to frontCam when eye cameras are unavailable."""
     animal = "ALD001"
     date = "2026-01-01"
-    session = 1
-    bids_stem = "sub-ALD001_task-awake_acq-ref01"
+    experiment_id = 1
+    bids_stem = "sub-ALD001_ses-0001_task-awake_acq-ref01"
 
     front_path = tmp_path / "front_motSVD.npz"
     _create_front_mot_svd(front_path)
@@ -152,10 +152,10 @@ def test_convert_physio_session_falls_back_to_front_camera(monkeypatch, tmp_path
 
     monkeypatch.setattr(bids_physio, "save_physio_bids", _capture_save)
 
-    bids_physio.convert_physio_session(
+    bids_physio.convert_physio_recording(
         animal=animal,
         date=date,
-        session=session,
+        experiment_id=experiment_id,
         bids_stem=bids_stem,
         bids_root=tmp_path,
     )

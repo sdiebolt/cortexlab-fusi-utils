@@ -14,12 +14,12 @@ def test_find_mot_svd_files_returns_available_cameras(monkeypatch, tmp_path):
     """Available motSVD files are returned in resolver priority order."""
     animal = "ALD001"
     date = "2026-01-01"
-    session = 1
-    session_path = tmp_path / animal / date / str(session)
+    experiment_id = 1
+    session_path = tmp_path / animal / date / str(experiment_id)
     session_path.mkdir(parents=True)
 
-    right_path = session_path / f"{date}_{session}_{animal}_eyeCamRight_motSVD.npz"
-    front_path = session_path / f"{date}_{session}_{animal}_frontCam_motSVD.npz"
+    right_path = session_path / f"{date}_{experiment_id}_{animal}_eyeCamRight_motSVD.npz"
+    front_path = session_path / f"{date}_{experiment_id}_{animal}_frontCam_motSVD.npz"
     _create_mot_svd_file(right_path)
     _create_mot_svd_file(front_path)
 
@@ -31,7 +31,11 @@ def test_find_mot_svd_files_returns_available_cameras(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(bids_io, "_resolver", resolver)
 
-    found = bids_io.find_mot_svd_files(animal=animal, date=date, session=session)
+    found = bids_io.find_mot_svd_files(
+        animal=animal,
+        date=date,
+        experiment_id=experiment_id,
+    )
 
     assert list(found.keys()) == ["eyeCamRight", "frontCam"]
     assert found["eyeCamRight"] == right_path
@@ -42,8 +46,8 @@ def test_find_mot_svd_files_raises_if_no_camera_file(monkeypatch, tmp_path):
     """An informative FileNotFoundError is raised when no motSVD exists."""
     animal = "ALD001"
     date = "2026-01-01"
-    session = 1
-    (tmp_path / animal / date / str(session)).mkdir(parents=True)
+    experiment_id = 1
+    (tmp_path / animal / date / str(experiment_id)).mkdir(parents=True)
 
     resolver = bids_io.DataPathResolver(
         animal_data_path_func=lambda animal_id: tmp_path / animal_id,
@@ -54,4 +58,8 @@ def test_find_mot_svd_files_raises_if_no_camera_file(monkeypatch, tmp_path):
     monkeypatch.setattr(bids_io, "_resolver", resolver)
 
     with pytest.raises(FileNotFoundError, match="Searched cameras"):
-        bids_io.find_mot_svd_files(animal=animal, date=date, session=session)
+        bids_io.find_mot_svd_files(
+            animal=animal,
+            date=date,
+            experiment_id=experiment_id,
+        )
