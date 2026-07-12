@@ -119,7 +119,10 @@ def build_functional_sidecar(
     timeline_path = find_timeline_mat(animal, date, experiment_id)
     block_times = load_iq_block_times(timeline_path)
 
-    doppler_times = block_times[:: meta.iq_blocks_per_doppler_frame]
+    n_complete_blocks = (
+        len(block_times) // meta.iq_blocks_per_doppler_frame
+    ) * meta.iq_blocks_per_doppler_frame
+    doppler_times = block_times[:n_complete_blocks : meta.iq_blocks_per_doppler_frame]
 
     sidecar = build_sequence_sidecar(meta, hardware)
     sidecar.update(

@@ -63,10 +63,10 @@ def compute_spatial_info(autc_meta: AUTCMetadata) -> SpatialInfo:
 
 
 def compute_tr(animal: str, date: str, experiment_id: int) -> float:
-    """Compute TR (repetition time) from block times.
+    """Compute TR (repetition time) from Doppler-frame onset times.
 
-    The TR is computed as the median inter-block interval, which corresponds
-    to the time between consecutive IQ acquisition blocks.
+    IQ blocks are grouped into Doppler frames according to the configured
+    `iq_blocks_per_doppler_frame`. Any trailing incomplete group is ignored.
 
     Parameters
     ----------
@@ -81,10 +81,27 @@ def compute_tr(animal: str, date: str, experiment_id: int) -> float:
     -------
     float
         TR in seconds.
+
+    Raises
+    ------
+    ValueError
+        If fewer than two complete Doppler frames are available.
     """
+    resolver = _get_resolver()
     timeline_path = find_timeline_mat(animal, date, experiment_id)
     block_times = load_iq_block_times(timeline_path)
-    return float(np.median(np.diff(block_times)))
+
+    n_complete_blocks = (
+        len(block_times) // resolver.iq_blocks_per_doppler_frame
+    ) * resolver.iq_blocks_per_doppler_frame
+    doppler_times = block_times[:n_complete_blocks : resolver.iq_blocks_per_doppler_frame]
+    if len(doppler_times) < 2:
+        raise ValueError(
+            "Need at least two complete Doppler frames to compute TR from Timeline "
+            "block times."
+        )
+
+    return float(np.median(np.diff(doppler_times)))
 
 
 DEFAULT_CAMERA_NAMES: tuple[str, ...] = (

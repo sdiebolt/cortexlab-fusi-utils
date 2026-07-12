@@ -6,6 +6,26 @@ import pytest
 from cortexlab_fusi_utils.bids import io as bids_io
 
 
+def test_compute_tr_uses_complete_doppler_groups(monkeypatch, tmp_path):
+    """TR is computed from complete Doppler-frame groups, not raw IQ blocks."""
+    resolver = bids_io.DataPathResolver(
+        animal_data_path_func=lambda animal_id: tmp_path / animal_id,
+        iq_blocks_per_doppler_frame=3,
+        doppler_frames_per_clutter_window=50,
+    )
+    monkeypatch.setattr(bids_io, "_resolver", resolver)
+    monkeypatch.setattr(bids_io, "find_timeline_mat", lambda *_: tmp_path / "Timeline.mat")
+    monkeypatch.setattr(
+        bids_io,
+        "load_iq_block_times",
+        lambda *_args, **_kwargs: np.array([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]),
+    )
+
+    tr = bids_io.compute_tr("ALD001", "2026-01-01", 1)
+
+    assert tr == pytest.approx(0.3)
+
+
 def _create_mot_svd_file(path):
     np.savez(path, motion_tc=np.zeros((5, 2)))
 
