@@ -1,12 +1,12 @@
 [project]
 name = "cortexlab-fusi-utils"
-version = "0.7.0"
+version = "0.7.1"
 description = "Utilities for fUSI data processing in the Cortexlab."
 readme = "README.md"
 authors = [
     { name = "Samuel Le Meur-Diebolt", email = "samuel@diebolt.io" }
 ]
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11,<3.15"
 dependencies = [
     "h5py>=3.12.0",
     "imageio[pyav]>=2.37.2",

@@ -94,7 +94,9 @@ def compute_tr(animal: str, date: str, experiment_id: int) -> float:
     n_complete_blocks = (
         len(block_times) // resolver.iq_blocks_per_doppler_frame
     ) * resolver.iq_blocks_per_doppler_frame
-    doppler_times = block_times[:n_complete_blocks : resolver.iq_blocks_per_doppler_frame]
+    doppler_times = block_times[
+        : n_complete_blocks : resolver.iq_blocks_per_doppler_frame
+    ]
     if len(doppler_times) < 2:
         raise ValueError(
             "Need at least two complete Doppler frames to compute TR from Timeline "

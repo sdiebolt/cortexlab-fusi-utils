@@ -1,5 +1,5 @@
-[![version](https://img.shields.io/badge/version-0.6.0-orange.svg)](https://github.com/sdiebolt/cortexlab-fusi-utils/)
-[![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
+[![version](https://img.shields.io/badge/version-0.7.1-orange.svg)](https://github.com/sdiebolt/cortexlab-fusi-utils/)
+[![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![codecov](https://codecov.io/github/sdiebolt/cortexlab-fusi-utils/graph/badge.svg?token=2AXRVOH4OU)](https://codecov.io/github/sdiebolt/cortexlab-fusi-utils)
 
 # Cortexlab Python Utilities for Functional Ultrasound Imaging
