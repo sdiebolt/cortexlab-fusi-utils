@@ -10,7 +10,6 @@ from scipy.io import savemat
 
 from cortexlab_fusi_utils.io.doric import load_doric
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -86,7 +85,7 @@ def mock_doric_file(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def mock_timeline_factory(tmp_path: Path):
-    """Return a factory ``(pulse_onsets) -> timeline_path``.
+    """Return a factory `(pulse_onsets) -> timeline_path`.
 
     Creates a Timeline.mat with a flipper channel at 200 Hz (matching Doric fixture).
     """

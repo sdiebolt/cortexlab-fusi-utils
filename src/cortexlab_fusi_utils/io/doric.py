@@ -20,7 +20,7 @@ from .utils import check_path
 class _DoricRecording:
     """Raw signals loaded from a .doric HDF5 file.
 
-    All signal dicts map channel name → 1-D numpy array, sampled on ``time``.
+    All signal dicts map channel name → 1-D numpy array, sampled on `time`.
     """
 
     file_path: Path
@@ -41,7 +41,7 @@ class _DoricRecording:
         Returns
         -------
         _DoricRecording
-            New recording containing only the samples where ``mask`` is True.
+            New recording containing only the samples where `mask` is True.
         """
         return _DoricRecording(
             file_path=self.file_path,
@@ -67,8 +67,8 @@ class _DoricRecording:
         Raises
         ------
         KeyError
-            If ``name`` is not present in either ``led_outputs`` or
-            ``digital_signals``.
+            If `name` is not present in either `led_outputs` or
+            `digital_signals`.
         """
         if name in self.led_outputs:
             return self.led_outputs[name]
@@ -89,7 +89,7 @@ def _load_doric_raw(file_path: Path) -> _DoricRecording:
     Parameters
     ----------
     file_path : pathlib.Path
-        Path to the ``.doric`` HDF5 recording.
+        Path to the `.doric` HDF5 recording.
 
     Returns
     -------
@@ -337,7 +337,7 @@ def _align_recording_to_timeline(
     recording : _DoricRecording
         Recording loaded from a Doric file.
     timeline_path : str or pathlib.Path
-        Path to the corresponding ``Timeline.mat`` file.
+        Path to the corresponding `Timeline.mat` file.
     flipper_signal_name : str
         Name of the Doric digital channel carrying the shared flipper sync.
     flipper_channel_name : str
@@ -486,7 +486,7 @@ def _demultiplex_signals(
     """Separate a multiplexed photometry signal into 465 nm and 405 nm channels.
 
     For each LED-on period, computes the mean detector value within the window
-    ``[onset + delay_start, offset + delay_end)`` and assigns it to the
+    `[onset + delay_start, offset + delay_end)` and assigns it to the
     corresponding channel. The center timestamp of each 465 nm period is used as
     the time coordinate for both channels.
 
@@ -495,7 +495,7 @@ def _demultiplex_signals(
     raw_signal : numpy.ndarray
         Raw detector output (multiplexed).
     time : numpy.ndarray
-        Timestamps corresponding to ``raw_signal``.
+        Timestamps corresponding to `raw_signal`.
     led_465 : numpy.ndarray
         Control signal for the 465 nm LED.
     led_405 : numpy.ndarray
@@ -585,7 +585,7 @@ def _fill_nans(signal: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
     Returns
     -------
     (n_samples,) numpy.ndarray
-        Copy of ``signal`` with NaNs replaced by linearly interpolated values.
+        Copy of `signal` with NaNs replaced by linearly interpolated values.
     """
     nans = np.isnan(signal)
     if not np.any(nans):
@@ -622,14 +622,14 @@ def _double_exponential(
         Time constant of the slow exponential component.
     tau_multiplier : float
         Multiplicative factor used to derive the fast time constant from
-        ``tau_slow``.
+        `tau_slow`.
     lin : float
         Linear trend coefficient.
 
     Returns
     -------
     numpy.ndarray
-        Modeled baseline evaluated at ``t``.
+        Modeled baseline evaluated at `t`.
     """
     tau_fast = tau_slow * tau_multiplier
     return (
@@ -652,7 +652,7 @@ def _correct_photobleaching(
     signal : numpy.ndarray
         Raw demultiplexed signal.
     time : numpy.ndarray
-        Timestamps for ``signal``.
+        Timestamps for `signal`.
     artifact_threshold : float, default: 5.0
         Large jumps exceeding this many standard deviations of the signal
         derivative are replaced by interpolated values before fitting.
@@ -709,7 +709,7 @@ def load_doric(
 
     Runs the complete preprocessing pipeline:
 
-    1. **Load** raw signals from the ``.doric`` HDF5 file.
+    1. **Load** raw signals from the `.doric` HDF5 file.
     2. **Align to Timeline** — maps Doric timestamps to the Rigbox Timeline
        reference frame using a shared TTL sync signal (flipper).
     3. **Discard initial duration** (optional) — removes the leading segment of
@@ -722,26 +722,26 @@ def load_doric(
     5. **Correct photobleaching** (optional) — fits and subtracts a double
        exponential baseline from each channel.
     6. **Bin to target times** (optional) — averages each channel into bins
-       centred on ``target_times`` (e.g., fUSI block times).
+       centred on `target_times` (e.g., fUSI block times).
 
     Parameters
     ----------
     file_path : str or pathlib.Path
-        Path to the ``.doric`` file.
+        Path to the `.doric` file.
     signal_name : str
-        Name of the analog input channel to preprocess (e.g., ``"AIN01"``).
+        Name of the analog input channel to preprocess (e.g., `"AIN01"`).
     timeline_path : str or pathlib.Path
-        Path to the ``session_Timeline.mat`` file. Signals are aligned to the
+        Path to the `session_Timeline.mat` file. Signals are aligned to the
         Timeline reference frame before demultiplexing.
-    led_465_name : str, default: ``"AOUT01"``
+    led_465_name : str, default: `"AOUT01"`
         Name of the 465 nm LED control signal. Looked up first in AnalogOut,
         then in DigitalIO.
-    led_405_name : str, default: ``"AOUT02"``
+    led_405_name : str, default: `"AOUT02"`
         Name of the 405 nm LED control signal.
-    flipper_signal_name : str, default: ``"DIO01"``
+    flipper_signal_name : str, default: `"DIO01"`
         Digital channel in the Doric file that carries the flipper sync signal.
-    flipper_channel_name : str, default: ``"flipper"``
-        Name of the flipper channel in Timeline's ``hw.inputs`` list.
+    flipper_channel_name : str, default: `"flipper"`
+        Name of the flipper channel in Timeline's `hw.inputs` list.
     delay_start : int, default: 0
         Samples to skip after each LED onset before averaging. Compensates for
         hardware transients at the start of each excitation period.
@@ -753,31 +753,31 @@ def load_doric(
     discard_initial_duration : float, default: 0.0
         Seconds to discard from the start of the raw recording before Timeline
         alignment and demultiplexing. Useful for removing LED switch-on
-        artefacts. Set to ``0.0`` to keep the full recording.
+        artefacts. Set to `0.0` to keep the full recording.
     target_times : (n_bins,) numpy.ndarray, optional
         Target timepoints for binning (e.g., fUSI block times from
         :func:`~cortexlab_fusi_utils.io.load_iq_block_times`). When provided,
         each channel is averaged within bins centred on these times. If
-        ``None``, signals are returned at the native demultiplexed rate.
+        `None`, signals are returned at the native demultiplexed rate.
 
     Returns
     -------
     pandas.DataFrame
-        DataFrame with a ``"time"``-named index and two columns:
+        DataFrame with a `"time"`-named index and two columns:
 
-        - ``signal_465``: preprocessed 465 nm (calcium-sensitive) channel.
-        - ``signal_405``: preprocessed 405 nm (isosbestic control) channel.
+        - `signal_465`: preprocessed 465 nm (calcium-sensitive) channel.
+        - `signal_405`: preprocessed 405 nm (isosbestic control) channel.
 
-        The index equals ``target_times`` when provided, otherwise the centre
+        The index equals `target_times` when provided, otherwise the centre
         time of each 465 nm LED period.
 
     Raises
     ------
     FileNotFoundError
-        If ``file_path`` does not exist.
+        If `file_path` does not exist.
     KeyError
-        If ``signal_name``, ``led_465_name``, ``led_405_name``, or
-        ``flipper_channel_name`` are not found in the file or Timeline data.
+        If `signal_name`, `led_465_name`, `led_405_name`, or
+        `flipper_channel_name` are not found in the file or Timeline data.
     ValueError
         If no LED transitions are found after alignment, or if the flipper
         signal is absent from the Doric file.

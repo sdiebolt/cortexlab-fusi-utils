@@ -54,14 +54,14 @@ def load_autc_metadata(meta_path: str | Path) -> AUTCMetadata:
     This function reads the rig-specific MAT file (v7.3 / HDF5 format) produced by
     the CortexLab AUTC fUSI rig and extracts the spatial coordinates, probe
     parameters, and acquisition parameters used by confusius and related pipelines.
-    The internal HDF5 structure (``doppler/params/parSeq`` and its field names) is
+    The internal HDF5 structure (`doppler/params/parSeq` and its field names) is
     specific to this rig and may not match MAT files produced by other AUTC setups.
 
     Parameters
     ----------
     meta_path : str or pathlib.Path
         Path to the CortexLab AUTC fUSI rig sequence parameter file
-        (MAT v7.3 / HDF5 format, typically named ``*_fus.mat``).
+        (MAT v7.3 / HDF5 format, typically named `*_fus.mat`).
 
     Returns
     -------

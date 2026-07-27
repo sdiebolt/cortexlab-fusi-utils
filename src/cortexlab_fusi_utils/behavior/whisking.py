@@ -6,7 +6,7 @@ from scipy import signal
 
 
 def _normalize_min_max(data: NDArray[np.floating]) -> NDArray[np.float64]:
-    """Normalize data to ``[0, 1]`` range.
+    """Normalize data to `[0, 1]` range.
 
     Parameters
     ----------
@@ -16,12 +16,12 @@ def _normalize_min_max(data: NDArray[np.floating]) -> NDArray[np.float64]:
     Returns
     -------
     numpy.ndarray
-        Normalized data in ``[0, 1]`` range.
+        Normalized data in `[0, 1]` range.
 
     Notes
     -----
     If all values are NaN, the function returns the input cast to
-    ``float64``. If the finite dynamic range is zero, it returns zeros.
+    `float64`. If the finite dynamic range is zero, it returns zeros.
     """
     if np.all(np.isnan(data)):
         return data.astype(np.float64)
@@ -52,12 +52,12 @@ def compute_whisking(
     motion_svd : (n_timepoints,) or (n_timepoints, n_components) numpy.ndarray
         Motion SVD coefficients. If 2D, only the first component is used.
     wheel_velocity : (n_timepoints,) numpy.ndarray, optional
-        Wheel velocity data for sign verification. If provided and ``verify_sign=True``,
+        Wheel velocity data for sign verification. If provided and `verify_sign=True`,
         the whisking sign is flipped if negatively correlated with wheel at slow
         timescales.
     sampling_rate : float, optional
         Sampling rate in Hertz. Used for filtering during sign verification. If
-        not provided, sign verification is skipped even when ``wheel_velocity``
+        not provided, sign verification is skipped even when `wheel_velocity`
         is supplied.
     verify_sign : bool, default: True
         Whether to verify and correct whisking sign against wheel velocity.
@@ -65,7 +65,7 @@ def compute_whisking(
     Returns
     -------
     (n_timepoints,) numpy.ndarray
-        Whisking intensity normalized to ``[0, 1]`` range.
+        Whisking intensity normalized to `[0, 1]` range.
 
     Notes
     -----
@@ -76,7 +76,7 @@ def compute_whisking(
     3. Compute absolute deviation from rest point.
     4. If wheel velocity provided and verify_sign=True: compute slow correlation
        and flip sign if negatively correlated.
-    5. Normalize to ``[0, 1]`` range using percentiles (1st to 100th).
+    5. Normalize to `[0, 1]` range using percentiles (1st to 100th).
 
     Examples
     --------

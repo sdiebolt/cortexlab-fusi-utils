@@ -28,7 +28,7 @@ def compute_eye_movement(
     Notes
     -----
     Movement speed is computed as the Euclidean norm of position differences
-    divided by the time step: ``speed[i] = ||pos[i] - pos[i-1]|| / dt``.
+    divided by the time step: `speed[i] = ||pos[i] - pos[i-1]|| / dt`.
     The first value is set to 0.
 
     Examples
@@ -71,13 +71,13 @@ def _interpolate_nans(
     Returns
     -------
     (n_samples,) numpy.ndarray
-        Copy of ``data`` with eligible NaN runs filled by linear interpolation.
+        Copy of `data` with eligible NaN runs filled by linear interpolation.
 
     Notes
     -----
-    When ``limit`` is ``None``, all NaN samples are interpolated provided at
-    least one valid sample exists. When ``limit`` is specified, only NaN runs of
-    length ``<= limit`` are filled.
+    When `limit` is `None`, all NaN samples are interpolated provided at
+    least one valid sample exists. When `limit` is specified, only NaN runs of
+    length `<= limit` are filled.
     """
     data = data.copy()
     nans = np.isnan(data)
@@ -127,7 +127,7 @@ def _fill_nans(data: NDArray[np.floating]) -> NDArray[np.floating]:
     Returns
     -------
     (n_samples,) numpy.ndarray
-        Copy of ``data`` with each NaN replaced by the most recent preceding
+        Copy of `data` with each NaN replaced by the most recent preceding
         valid sample when available.
 
     Notes
