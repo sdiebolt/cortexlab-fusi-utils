@@ -16,7 +16,12 @@ from cortexlab_fusi_utils.io import (
     load_wheel_velocity,
 )
 
-from .io import find_mot_svd_files, find_rotary_encoder, find_timeline_mat
+from .io import (
+    RecordingLocator,
+    find_mot_svd_files,
+    find_rotary_encoder,
+    find_timeline_mat,
+)
 
 EYE_CAMERA_PRIORITY: tuple[str, ...] = ("eyeCamRight", "eyeCamLeft")
 WHISKING_FALLBACK_CAMERA = "frontCam"
@@ -156,6 +161,7 @@ def save_physio_bids(
 
 
 def convert_physio_recording(
+    locator: RecordingLocator,
     animal: str,
     date: str,
     experiment_id: int,
@@ -167,6 +173,8 @@ def convert_physio_recording(
 
     Parameters
     ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
     animal : str
         Animal identifier.
     date : str
@@ -217,7 +225,7 @@ def convert_physio_recording(
     output_stem = bids_stem
 
     try:
-        timeline_path = find_timeline_mat(animal, date, experiment_id)
+        timeline_path = find_timeline_mat(locator, animal, date, experiment_id)
     except FileNotFoundError as e:
         log("error", f"physio {output_stem}: {e}")
         return
@@ -232,7 +240,7 @@ def convert_physio_recording(
         and wheel_out.with_suffix(".json").exists()
     )
     try:
-        encoder_path = find_rotary_encoder(animal, date, experiment_id)
+        encoder_path = find_rotary_encoder(locator, animal, date, experiment_id)
         wheel_df = load_wheel_velocity(
             rotary_encoder_path=encoder_path,
             timeline_path=timeline_path,
@@ -259,7 +267,7 @@ def convert_physio_recording(
         log("skip", f"{output_stem} wheel: rotary encoder not found")
 
     try:
-        mot_svd_paths = find_mot_svd_files(animal, date, experiment_id)
+        mot_svd_paths = find_mot_svd_files(locator, animal, date, experiment_id)
     except FileNotFoundError:
         log("skip", f"{output_stem} eye/whisking: motSVD not found")
         return

@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from .io import SequenceMetadata, find_timeline_mat
+from .io import RecordingLocator, SequenceMetadata, find_timeline_mat
 
 
 @dataclass
@@ -85,6 +85,7 @@ def build_sequence_sidecar(
 
 def build_functional_sidecar(
     meta: SequenceMetadata,
+    locator: RecordingLocator,
     animal: str,
     date: str,
     experiment_id: int,
@@ -97,6 +98,8 @@ def build_functional_sidecar(
     ----------
     meta : SequenceMetadata
         Sequence metadata loaded from the `_fus.mat` file.
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
     animal : str
         Animal identifier.
     date : str
@@ -116,7 +119,7 @@ def build_functional_sidecar(
     from cortexlab_fusi_utils.io import load_iq_block_times
 
     tk = task or DEFAULT_TASK_CONFIG
-    timeline_path = find_timeline_mat(animal, date, experiment_id)
+    timeline_path = find_timeline_mat(locator, animal, date, experiment_id)
     block_times = load_iq_block_times(timeline_path)
 
     n_complete_blocks = (

@@ -1,8 +1,7 @@
 """File finding and fUSI data loading utilities for BIDS conversion."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 import h5py
 import nibabel as nib
@@ -62,50 +61,6 @@ def compute_spatial_info(autc_meta: AUTCMetadata) -> SpatialInfo:
     )
 
 
-def compute_tr(animal: str, date: str, experiment_id: int) -> float:
-    """Compute TR (repetition time) from Doppler-frame onset times.
-
-    IQ blocks are grouped into Doppler frames according to the configured
-    `iq_blocks_per_doppler_frame`. Any trailing incomplete group is ignored.
-
-    Parameters
-    ----------
-    animal : str
-        Animal identifier.
-    date : str
-        Recording date in YYYY-MM-DD format.
-    experiment_id : int
-        Experiment identifier.
-
-    Returns
-    -------
-    float
-        TR in seconds.
-
-    Raises
-    ------
-    ValueError
-        If fewer than two complete Doppler frames are available.
-    """
-    resolver = _get_resolver()
-    timeline_path = find_timeline_mat(animal, date, experiment_id)
-    block_times = load_iq_block_times(timeline_path)
-
-    n_complete_blocks = (
-        len(block_times) // resolver.iq_blocks_per_doppler_frame
-    ) * resolver.iq_blocks_per_doppler_frame
-    doppler_times = block_times[
-        : n_complete_blocks : resolver.iq_blocks_per_doppler_frame
-    ]
-    if len(doppler_times) < 2:
-        raise ValueError(
-            "Need at least two complete Doppler frames to compute TR from Timeline "
-            "block times."
-        )
-
-    return float(np.median(np.diff(doppler_times)))
-
-
 DEFAULT_CAMERA_NAMES: tuple[str, ...] = (
     "eyeCamRight",
     "eyeCamLeft",
@@ -114,74 +69,34 @@ DEFAULT_CAMERA_NAMES: tuple[str, ...] = (
 )
 
 
-def _format_source_pattern(
-    pattern: str,
-    *,
-    animal: str,
-    date: str,
-    experiment_id: int,
-) -> str:
-    """Format a source-data filename pattern."""
-    return pattern.format(
-        date=date,
-        animal=animal,
-        experiment_id=experiment_id,
-    )
+@dataclass
+class RecordingLocator:
+    """Locates raw source files for a recording using standard cortexlab conventions.
 
+    Assumes the standard cortexlab directory layout,
+    `{root}/{animal}/{date}/{experiment_id}/`, and standard cortexlab filenames
+    (e.g. `{date}_{experiment_id}_{animal}_fus.mat`). `root` is `server_root`
+    unless the animal has an entry in `animal_roots` (e.g. when animals are split
+    across multiple servers).
 
-class DataPathResolver:
-    """Resolves data paths for a given animal.
-
-    Parameters
+    Attributes
     ----------
-    animal_data_path_func : callable
-        Function that takes an animal ID and returns its data root path.
-    iq_blocks_per_doppler_frame : int
-        Number of IQ blocks per Doppler frame (from preprocessing).
-    doppler_frames_per_clutter_window : int
-        Number of Doppler frames per clutter filter window.
-    camera_names : tuple[str, ...], default: ("eyeCamRight", "eyeCamLeft", \
-            "frontCam", "bellyCam")
+    server_root : pathlib.Path
+        Default root directory containing per-animal source data.
+    animal_roots : dict[str, pathlib.Path]
+        Per-animal root directory overrides, for animals whose data does not live
+        under `server_root / animal`.
+    camera_names : tuple[str, ...]
         Ordered camera names used to search for motion SVD files.
-    fusi_filename_pattern : str
-        Format string for fUSI NPZ filenames. Variables: {date}, {experiment_id},
-        {animal}.
-    fus_filename_pattern : str
-        Format string for _fus.mat filenames. Variables: {date}, {experiment_id},
-        {animal}.
-    timeline_filename_pattern : str
-        Format string for Timeline.mat filenames. Variables: {date}, {experiment_id},
-        {animal}.
+    preprocessed_npz_filename : str
+        Format string for the preprocessed fUSI NPZ filename. Variables: `date` and
+        `experiment_id`.
     """
 
-    def __init__(
-        self,
-        animal_data_path_func: Callable[[str], Path],
-        iq_blocks_per_doppler_frame: int,
-        doppler_frames_per_clutter_window: int,
-        camera_names: tuple[str, ...] = DEFAULT_CAMERA_NAMES,
-        fusi_filename_pattern: str = "fUSi_preprocessed_{date}_{experiment_id}_50.npz",
-        fus_filename_pattern: str = "{date}_{experiment_id}_{animal}_fus.mat",
-        timeline_filename_pattern: str = "{date}_{experiment_id}_{animal}_Timeline.mat",
-    ):
-        self._animal_data_path = animal_data_path_func
-        self._camera_names = camera_names
-        self._fusi_pattern = fusi_filename_pattern
-        self._fus_pattern = fus_filename_pattern
-        self._timeline_pattern = timeline_filename_pattern
-        self.iq_blocks_per_doppler_frame = iq_blocks_per_doppler_frame
-        self.doppler_frames_per_clutter_window = doppler_frames_per_clutter_window
-
-    @property
-    def camera_names(self) -> tuple[str, ...]:
-        """Return camera names searched for motion SVD files.
-
-        Returns
-        -------
-        tuple[str, ...]
-            Ordered camera names used to locate motSVD files.
-        """
-        return self._camera_names
+    server_root: Path
+    animal_roots: dict[str, Path] = field(default_factory=dict)
+    camera_names: tuple[str, ...] = DEFAULT_CAMERA_NAMES
+    preprocessed_npz_filename: str = "fUSi_preprocessed_{date}_{experiment_id}_50.npz"
 
     def animal_root(self, animal: str) -> Path:
         """Return the root data directory for an animal.
@@ -196,7 +111,26 @@ class DataPathResolver:
         pathlib.Path
             Root directory containing the animal's source data.
         """
-        return self._animal_data_path(animal)
+        return self.animal_roots.get(animal, self.server_root / animal)
+
+    def session_dir(self, animal: str, date: str, experiment_id: int) -> Path:
+        """Return the source directory for one recording.
+
+        Parameters
+        ----------
+        animal : str
+            Animal identifier.
+        date : str
+            Recording date in `YYYY-MM-DD` format.
+        experiment_id : int
+            Experiment identifier.
+
+        Returns
+        -------
+        pathlib.Path
+            Directory containing the recording's raw source files.
+        """
+        return self.animal_root(animal) / date / str(experiment_id)
 
     def fus_mat(self, animal: str, date: str, experiment_id: int) -> Path:
         """Return the expected path to the raw `_fus.mat` file.
@@ -216,15 +150,8 @@ class DataPathResolver:
             Expected `_fus.mat` path for the recording.
         """
         return (
-            self._animal_data_path(animal)
-            / date
-            / str(experiment_id)
-            / _format_source_pattern(
-                self._fus_pattern,
-                date=date,
-                experiment_id=experiment_id,
-                animal=animal,
-            )
+            self.session_dir(animal, date, experiment_id)
+            / f"{date}_{experiment_id}_{animal}_fus.mat"
         )
 
     def timeline_mat(self, animal: str, date: str, experiment_id: int) -> Path:
@@ -245,15 +172,8 @@ class DataPathResolver:
             Expected `Timeline.mat` path for the recording.
         """
         return (
-            self._animal_data_path(animal)
-            / date
-            / str(experiment_id)
-            / _format_source_pattern(
-                self._timeline_pattern,
-                date=date,
-                experiment_id=experiment_id,
-                animal=animal,
-            )
+            self.session_dir(animal, date, experiment_id)
+            / f"{date}_{experiment_id}_{animal}_Timeline.mat"
         )
 
     def mot_svd_for_camera(
@@ -278,9 +198,7 @@ class DataPathResolver:
             Expected motSVD archive path for the recording.
         """
         return (
-            self._animal_data_path(animal)
-            / date
-            / str(experiment_id)
+            self.session_dir(animal, date, experiment_id)
             / f"{date}_{experiment_id}_{animal}_{camera_name}_motSVD.npz"
         )
 
@@ -303,7 +221,7 @@ class DataPathResolver:
             Experiment identifier.
         camera_names : tuple[str, ...], optional
             Camera names to search, in priority order. If None, uses
-            ``self.camera_names``.
+            `self.camera_names`.
 
         Returns
         -------
@@ -337,12 +255,7 @@ class DataPathResolver:
         pathlib.Path
             Expected rotary encoder path for the recording.
         """
-        return (
-            self._animal_data_path(animal)
-            / date
-            / str(experiment_id)
-            / "rotaryEncoder.raw.npy"
-        )
+        return self.session_dir(animal, date, experiment_id) / "rotaryEncoder.raw.npy"
 
     def fusi_npz(self, animal: str, date: str, experiment_id: int) -> Path:
         """Return the expected path to the preprocessed fUSI archive.
@@ -361,16 +274,10 @@ class DataPathResolver:
         pathlib.Path
             Expected preprocessed fUSI archive path for the recording.
         """
-        return (
-            self._animal_data_path(animal)
-            / date
-            / str(experiment_id)
-            / _format_source_pattern(
-                self._fusi_pattern,
-                date=date,
-                experiment_id=experiment_id,
-                animal=animal,
-            )
+        return self.session_dir(
+            animal, date, experiment_id
+        ) / self.preprocessed_npz_filename.format(
+            date=date, experiment_id=experiment_id
         )
 
     def reference_scan(self, animal: str) -> Path:
@@ -386,7 +293,7 @@ class DataPathResolver:
         pathlib.Path
             Path to the latest matching reference scan archive.
         """
-        animal_path = self._animal_data_path(animal)
+        animal_path = self.animal_root(animal)
         candidates = sorted(animal_path.glob("ReferenceScan_v*.npz"))
         if not candidates:
             raise FileNotFoundError(
@@ -395,44 +302,180 @@ class DataPathResolver:
         return candidates[-1]
 
 
-_resolver: DataPathResolver | None = None
-
-
-def set_data_path_resolver(resolver: DataPathResolver) -> None:
-    """Set the global data path resolver.
+def find_fus_mat(
+    locator: RecordingLocator, animal: str, date: str, experiment_id: int
+) -> Path:
+    """Return the path to the `_fus.mat` file for a recording.
 
     Parameters
     ----------
-    resolver : DataPathResolver
-        Resolver used by BIDS helpers to locate source data files.
-    """
-    global _resolver
-    _resolver = resolver
-
-
-def get_data_path_resolver() -> DataPathResolver:
-    """Get the current data path resolver.
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
+    animal : str
+        Animal identifier.
+    date : str
+        Recording date in `YYYY-MM-DD` format.
+    experiment_id : int
+        Experiment identifier.
 
     Returns
     -------
-    DataPathResolver
-        The configured global data path resolver.
+    pathlib.Path
+        Path to the matching `_fus.mat` file.
     """
-    if _resolver is None:
-        raise RuntimeError(
-            "No DataPathResolver configured. Call set_data_path_resolver() first."
-        )
-    return _resolver
+    fus_mat_path = locator.fus_mat(animal, date, experiment_id)
+    if not fus_mat_path.is_file():
+        raise FileNotFoundError(f"_fus.mat not found: {fus_mat_path}")
+    return fus_mat_path
 
 
-def _get_resolver() -> DataPathResolver:
-    """Get resolver or raise helpful error."""
-    if _resolver is None:
-        raise RuntimeError(
-            "No DataPathResolver configured. "
-            "Use bids.set_data_path_resolver() to configure path resolution."
+def find_timeline_mat(
+    locator: RecordingLocator, animal: str, date: str, experiment_id: int
+) -> Path:
+    """Return the path to the `Timeline.mat` file for a recording.
+
+    Parameters
+    ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
+    animal : str
+        Animal identifier.
+    date : str
+        Recording date in `YYYY-MM-DD` format.
+    experiment_id : int
+        Experiment identifier.
+
+    Returns
+    -------
+    pathlib.Path
+        Path to the matching `Timeline.mat` file.
+    """
+    timeline_path = locator.timeline_mat(animal, date, experiment_id)
+    if not timeline_path.is_file():
+        raise FileNotFoundError(f"Timeline.mat not found: {timeline_path}")
+    return timeline_path
+
+
+def find_mot_svd_files(
+    locator: RecordingLocator,
+    animal: str,
+    date: str,
+    experiment_id: int,
+    camera_names: tuple[str, ...] | None = None,
+) -> dict[str, Path]:
+    """Return available Facemap motSVD NPZ files for a recording.
+
+    Parameters
+    ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
+    animal : str
+        Animal identifier.
+    date : str
+        Recording date in `YYYY-MM-DD` format.
+    experiment_id : int
+        Experiment identifier.
+    camera_names : tuple[str, ...], optional
+        Camera names to search, in priority order. If None, uses locator defaults.
+
+    Returns
+    -------
+    dict[str, pathlib.Path]
+        Mapping from camera name to existing motSVD path.
+
+    Raises
+    ------
+    FileNotFoundError
+        If no motSVD files are found for the requested recording.
+    """
+    searched_cameras = locator.camera_names if camera_names is None else camera_names
+    mot_svd_paths = locator.available_mot_svds(
+        animal=animal,
+        date=date,
+        experiment_id=experiment_id,
+        camera_names=camera_names,
+    )
+    if not mot_svd_paths:
+        searched = ", ".join(searched_cameras)
+        raise FileNotFoundError(
+            "motSVD files not found for "
+            f"{animal} {date} experiment_id {experiment_id}. "
+            f"Searched cameras: {searched}"
         )
-    return _resolver
+    return mot_svd_paths
+
+
+def find_rotary_encoder(
+    locator: RecordingLocator, animal: str, date: str, experiment_id: int
+) -> Path:
+    """Return the path to the rotary encoder file for a recording.
+
+    Parameters
+    ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
+    animal : str
+        Animal identifier.
+    date : str
+        Recording date in `YYYY-MM-DD` format.
+    experiment_id : int
+        Experiment identifier.
+
+    Returns
+    -------
+    pathlib.Path
+        Path to the matching rotary encoder file.
+    """
+    encoder_path = locator.rotary_encoder(animal, date, experiment_id)
+    if not encoder_path.is_file():
+        raise FileNotFoundError(f"Rotary encoder file not found: {encoder_path}")
+    return encoder_path
+
+
+def compute_tr(
+    locator: RecordingLocator,
+    animal: str,
+    date: str,
+    experiment_id: int,
+    iq_blocks_per_doppler_frame: int,
+) -> float:
+    """Compute TR from complete Doppler-frame onset times.
+
+    Parameters
+    ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
+    animal : str
+        Animal identifier.
+    date : str
+        Recording date in `YYYY-MM-DD` format.
+    experiment_id : int
+        Experiment identifier.
+    iq_blocks_per_doppler_frame : int
+        Number of IQ blocks integrated into each Doppler frame.
+
+    Returns
+    -------
+    float
+        Median interval between Doppler-frame onset times in seconds.
+
+    Raises
+    ------
+    ValueError
+        If fewer than two complete Doppler frames are available.
+    """
+    timeline_path = find_timeline_mat(locator, animal, date, experiment_id)
+    block_times = load_iq_block_times(timeline_path)
+    n_complete_blocks = (
+        len(block_times) // iq_blocks_per_doppler_frame
+    ) * iq_blocks_per_doppler_frame
+    doppler_times = block_times[:n_complete_blocks:iq_blocks_per_doppler_frame]
+    if len(doppler_times) < 2:
+        raise ValueError(
+            "Need at least two complete Doppler frames to compute TR from Timeline "
+            "block times."
+        )
+    return float(np.median(np.diff(doppler_times)))
 
 
 class SequenceMetadata:
@@ -511,9 +554,9 @@ class SequenceMetadata:
             High-pass threshold used by the SVD clutter filter.
         low_rank_kernel : float
             Low-rank kernel parameter from the acquisition settings.
-        iq_blocks_per_doppler_frame : int, optional
+        iq_blocks_per_doppler_frame : int
             Number of IQ blocks integrated into each Doppler frame.
-        doppler_frames_per_clutter_window : int, optional
+        doppler_frames_per_clutter_window : int
             Number of Doppler frames contributing to each clutter window.
         """
         self.autc_meta = autc_meta
@@ -532,128 +575,13 @@ class SequenceMetadata:
         self.clutter_filter_window_duration: float = n_iq_clutter / fs
 
 
-def find_fus_mat(animal: str, date: str, experiment_id: int) -> Path:
-    """Return the path to the `_fus.mat` file for a recording.
-
-    Parameters
-    ----------
-    animal : str
-        Animal identifier.
-    date : str
-        Recording date in `YYYY-MM-DD` format.
-    experiment_id : int
-        Experiment identifier.
-
-    Returns
-    -------
-    pathlib.Path
-        Path to the matching `_fus.mat` file.
-    """
-    resolver = _get_resolver()
-    fus_mat_path = resolver.fus_mat(animal, date, experiment_id)
-    if not fus_mat_path.is_file():
-        raise FileNotFoundError(f"_fus.mat not found: {fus_mat_path}")
-    return fus_mat_path
-
-
-def find_timeline_mat(animal: str, date: str, experiment_id: int) -> Path:
-    """Return the path to the `Timeline.mat` file for a recording.
-
-    Parameters
-    ----------
-    animal : str
-        Animal identifier.
-    date : str
-        Recording date in `YYYY-MM-DD` format.
-    experiment_id : int
-        Experiment identifier.
-
-    Returns
-    -------
-    pathlib.Path
-        Path to the matching `Timeline.mat` file.
-    """
-    resolver = _get_resolver()
-    timeline_path = resolver.timeline_mat(animal, date, experiment_id)
-    if not timeline_path.is_file():
-        raise FileNotFoundError(f"Timeline.mat not found: {timeline_path}")
-    return timeline_path
-
-
-def find_mot_svd_files(
+def load_sequence_metadata(
+    locator: RecordingLocator,
     animal: str,
     date: str,
     experiment_id: int,
-    camera_names: tuple[str, ...] | None = None,
-) -> dict[str, Path]:
-    """Return available Facemap motSVD NPZ files for a recording.
-
-    Parameters
-    ----------
-    animal : str
-        Animal identifier.
-    date : str
-        Recording date in `YYYY-MM-DD` format.
-    experiment_id : int
-        Experiment identifier.
-
-    camera_names : tuple[str, ...], optional
-        Camera names to search, in priority order. If None, uses resolver defaults.
-
-    Returns
-    -------
-    dict[str, pathlib.Path]
-        Mapping from camera name to existing motSVD path.
-
-    Raises
-    ------
-    FileNotFoundError
-        If no motSVD files are found for the requested recording.
-    """
-    resolver = _get_resolver()
-    searched_cameras = resolver.camera_names if camera_names is None else camera_names
-    mot_svd_paths = resolver.available_mot_svds(
-        animal=animal,
-        date=date,
-        experiment_id=experiment_id,
-        camera_names=camera_names,
-    )
-    if not mot_svd_paths:
-        searched = ", ".join(searched_cameras)
-        raise FileNotFoundError(
-            "motSVD files not found for "
-            f"{animal} {date} experiment_id {experiment_id}. "
-            f"Searched cameras: {searched}"
-        )
-    return mot_svd_paths
-
-
-def find_rotary_encoder(animal: str, date: str, experiment_id: int) -> Path:
-    """Return the path to the rotary encoder file for a recording.
-
-    Parameters
-    ----------
-    animal : str
-        Animal identifier.
-    date : str
-        Recording date in `YYYY-MM-DD` format.
-    experiment_id : int
-        Experiment identifier.
-
-    Returns
-    -------
-    pathlib.Path
-        Path to the matching rotary encoder file.
-    """
-    resolver = _get_resolver()
-    encoder_path = resolver.rotary_encoder(animal, date, experiment_id)
-    if not encoder_path.is_file():
-        raise FileNotFoundError(f"Rotary encoder file not found: {encoder_path}")
-    return encoder_path
-
-
-def load_sequence_metadata(
-    animal: str, date: str, experiment_id: int
+    iq_blocks_per_doppler_frame: int,
+    doppler_frames_per_clutter_window: int,
 ) -> SequenceMetadata:
     """Load sequence acquisition metadata from the `_fus.mat` HDF5 file.
 
@@ -661,23 +589,28 @@ def load_sequence_metadata(
 
     Parameters
     ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
     animal : str
         Animal identifier.
     date : str
         Recording date in `YYYY-MM-DD` format.
     experiment_id : int
         Experiment identifier.
+    iq_blocks_per_doppler_frame : int
+        Number of IQ blocks integrated into each Doppler frame (from preprocessing).
+    doppler_frames_per_clutter_window : int
+        Number of Doppler frames contributing to each clutter filter window.
 
     Returns
     -------
     SequenceMetadata
         Metadata extracted from the raw sequence file and derived timing values.
     """
-    resolver = _get_resolver()
-    fus_mat_path = find_fus_mat(animal, date, experiment_id)
+    fus_mat_path = find_fus_mat(locator, animal, date, experiment_id)
     autc_meta = load_autc_metadata(fus_mat_path)
     spatial = compute_spatial_info(autc_meta)
-    tr = compute_tr(animal, date, experiment_id)
+    tr = compute_tr(locator, animal, date, experiment_id, iq_blocks_per_doppler_frame)
 
     with h5py.File(fus_mat_path, "r") as f:
         par_seq = f["doppler"]["params"]["parSeq"]
@@ -694,34 +627,53 @@ def load_sequence_metadata(
         n_iq_frames_per_hardware_block=n_iq_frames_per_block,
         svd_hp_threshold=svd_hp_threshold,
         low_rank_kernel=low_rank_kernel,
-        iq_blocks_per_doppler_frame=resolver.iq_blocks_per_doppler_frame,
-        doppler_frames_per_clutter_window=resolver.doppler_frames_per_clutter_window,
+        iq_blocks_per_doppler_frame=iq_blocks_per_doppler_frame,
+        doppler_frames_per_clutter_window=doppler_frames_per_clutter_window,
     )
 
 
-def load_fusi_as_nifti(animal: str, date: str, experiment_id: int) -> nib.Nifti1Image:
+def load_fusi_as_nifti(
+    locator: RecordingLocator,
+    animal: str,
+    date: str,
+    experiment_id: int,
+    iq_blocks_per_doppler_frame: int,
+    doppler_frames_per_clutter_window: int,
+) -> nib.Nifti1Image:
     """Load a preprocessed fUSI file and return a NIfTI image.
 
     Parameters
     ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
     animal : str
         Animal identifier.
     date : str
         Recording date in YYYY-MM-DD format.
     experiment_id : int
         Experiment identifier.
+    iq_blocks_per_doppler_frame : int
+        Number of IQ blocks integrated into each Doppler frame (from preprocessing).
+    doppler_frames_per_clutter_window : int
+        Number of Doppler frames contributing to each clutter filter window.
 
     Returns
     -------
     nib.Nifti1Image
         4D NIfTI image with correct affine and header.
     """
-    resolver = _get_resolver()
-    fusi_path = resolver.fusi_npz(animal, date, experiment_id)
+    fusi_path = locator.fusi_npz(animal, date, experiment_id)
     if not fusi_path.is_file():
         raise FileNotFoundError(f"fUSI file not found: {fusi_path}")
 
-    meta = load_sequence_metadata(animal, date, experiment_id)
+    meta = load_sequence_metadata(
+        locator,
+        animal,
+        date,
+        experiment_id,
+        iq_blocks_per_doppler_frame,
+        doppler_frames_per_clutter_window,
+    )
     vx = meta.spatial.voxel_dims
     tr = meta.tr
 
@@ -740,27 +692,37 @@ def load_fusi_as_nifti(animal: str, date: str, experiment_id: int) -> nib.Nifti1
     return img
 
 
-def load_angio_as_nifti(animal: str) -> nib.Nifti1Image:
+def load_angio_as_nifti(
+    locator: RecordingLocator,
+    animal: str,
+    iq_blocks_per_doppler_frame: int,
+    doppler_frames_per_clutter_window: int,
+) -> nib.Nifti1Image:
     """Load the latest reference (angiography) scan and return as a NIfTI image.
 
     Uses voxel dimensions from the first available functional scan of the animal.
 
     Parameters
     ----------
+    locator : RecordingLocator
+        Locator used to resolve source data paths.
     animal : str
         Animal identifier.
+    iq_blocks_per_doppler_frame : int
+        Number of IQ blocks integrated into each Doppler frame (from preprocessing).
+    doppler_frames_per_clutter_window : int
+        Number of Doppler frames contributing to each clutter filter window.
 
     Returns
     -------
     nib.Nifti1Image
         Angiography volume with an affine built from the best available voxel sizes.
     """
-    resolver = _get_resolver()
-    source_path = resolver.reference_scan(animal)
+    source_path = locator.reference_scan(animal)
     data = np.load(source_path, allow_pickle=True)
 
     candidates = sorted(
-        resolver.animal_root(animal).glob("*/**/fUSi_preprocessed_*.npz")
+        locator.animal_root(animal).glob("*/**/fUSi_preprocessed_*.npz")
     )
     if candidates:
         first_fusi = candidates[0]
@@ -769,7 +731,14 @@ def load_angio_as_nifti(animal: str) -> nib.Nifti1Image:
             date = first_fusi.parent.parent.name
             experiment_id = int(parts[-1])
             try:
-                meta = load_sequence_metadata(animal, date, experiment_id)
+                meta = load_sequence_metadata(
+                    locator,
+                    animal,
+                    date,
+                    experiment_id,
+                    iq_blocks_per_doppler_frame,
+                    doppler_frames_per_clutter_window,
+                )
                 vx = meta.spatial.voxel_dims
             except (FileNotFoundError, OSError):
                 vx = VoxelDimensions(x=0.0907, y=0.0488, z=0.4)

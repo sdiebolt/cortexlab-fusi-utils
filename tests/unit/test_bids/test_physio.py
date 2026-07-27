@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from cortexlab_fusi_utils.bids import io as bids_io
 from cortexlab_fusi_utils.bids import physio as bids_physio
 
 
@@ -33,7 +34,11 @@ def test_convert_physio_recording_combines_eye_cameras(monkeypatch, tmp_path):
     _create_eye_mot_svd(right_path)
     _create_eye_mot_svd(left_path)
 
-    monkeypatch.setattr(bids_physio, "find_timeline_mat", lambda *_: tmp_path / "Timeline.mat")
+    locator = bids_io.RecordingLocator(server_root=tmp_path)
+
+    monkeypatch.setattr(
+        bids_physio, "find_timeline_mat", lambda *_: tmp_path / "Timeline.mat"
+    )
 
     def _missing_rotary(*_args, **_kwargs):
         raise FileNotFoundError
@@ -51,7 +56,9 @@ def test_convert_physio_recording_combines_eye_cameras(monkeypatch, tmp_path):
     def _load_eye_position(camera_file_path, timeline_path):
         index = pd.Index(np.array([0.0, 1.0, 2.0]), name="time")
         if "right" in str(camera_file_path):
-            return pd.DataFrame({"x": [0.0, 1.0, 2.0], "y": [0.0, 0.0, 0.0]}, index=index)
+            return pd.DataFrame(
+                {"x": [0.0, 1.0, 2.0], "y": [0.0, 0.0, 0.0]}, index=index
+            )
         return pd.DataFrame({"x": [2.0, 1.0, 0.0], "y": [0.0, 0.0, 0.0]}, index=index)
 
     def _load_pupil_size(camera_file_path, timeline_path, normalize_by_median=True):
@@ -87,6 +94,7 @@ def test_convert_physio_recording_combines_eye_cameras(monkeypatch, tmp_path):
     monkeypatch.setattr(bids_physio, "save_physio_bids", _capture_save)
 
     bids_physio.convert_physio_recording(
+        locator,
         animal=animal,
         date=date,
         experiment_id=experiment_id,
@@ -121,7 +129,11 @@ def test_convert_physio_recording_falls_back_to_front_camera(monkeypatch, tmp_pa
     front_path = tmp_path / "front_motSVD.npz"
     _create_front_mot_svd(front_path)
 
-    monkeypatch.setattr(bids_physio, "find_timeline_mat", lambda *_: tmp_path / "Timeline.mat")
+    locator = bids_io.RecordingLocator(server_root=tmp_path)
+
+    monkeypatch.setattr(
+        bids_physio, "find_timeline_mat", lambda *_: tmp_path / "Timeline.mat"
+    )
 
     def _missing_rotary(*_args, **_kwargs):
         raise FileNotFoundError
@@ -153,6 +165,7 @@ def test_convert_physio_recording_falls_back_to_front_camera(monkeypatch, tmp_pa
     monkeypatch.setattr(bids_physio, "save_physio_bids", _capture_save)
 
     bids_physio.convert_physio_recording(
+        locator,
         animal=animal,
         date=date,
         experiment_id=experiment_id,
